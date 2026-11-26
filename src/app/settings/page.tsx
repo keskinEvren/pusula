@@ -39,12 +39,18 @@ import {
   unsubscribeBrowserFromPush,
   getCurrentPushSubscription,
 } from '@/lib/push-client'
+import {
+  suggestMerchantMappingsFromTransactions,
+  type MerchantRuleSuggestion,
+} from '@/lib/merchant-suggestions'
 import type { Account, MerchantMapping, NotificationPreference } from '@/types/database'
 
 export default function SettingsPage() {
   const { toast } = useToast()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [mappings, setMappings] = useState<MerchantMapping[]>([])
+  const [suggestions, setSuggestions] = useState<MerchantRuleSuggestion[]>([])
+  const [addingSuggestionPattern, setAddingSuggestionPattern] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Bildirimler & Tetikleyiciler Durumu
@@ -90,13 +96,19 @@ export default function SettingsPage() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const [{ data: aData }, { data: mData }] = await Promise.all([
+      const [{ data: aData }, { data: mData }, { data: txData }] = await Promise.all([
         supabase.from('accounts').select('*').order('created_at', { ascending: false }),
         supabase.from('merchant_mappings').select('*').order('created_at', { ascending: false }),
+        supabase
+          .from('transactions')
+          .select('description, merchant, amount, analysis_group, type')
+          .order('date', { ascending: false })
+          .limit(200),
       ])
 
       if (aData) setAccounts(aData)
       if (mData) setMappings(mData)
+      setSuggestions(suggestMerchantMappingsFromTransactions(txData || [], mData || []))
     } catch (err) {
       console.error('Error loading settings:', err)
     } finally {
@@ -341,6 +353,39 @@ export default function SettingsPage() {
       toast.error(err.message || 'Kural eklenemedi')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleQuickAcceptSuggestion = async (suggestion: MerchantRuleSuggestion) => {
+    setAddingSuggestionPattern(suggestion.rawPattern)
+    try {
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum açılmamış')
+
+      const { data, error } = await supabase
+        .from('merchant_mappings')
+        .insert({
+          user_id: user.id,
+          raw_pattern: suggestion.rawPattern,
+          merchant_name: suggestion.suggestedMerchantName,
+          default_group: suggestion.suggestedGroup,
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+      if (data) {
+        setMappings((prev) => [data, ...prev])
+        setSuggestions((prev) => prev.filter((s) => s.rawPattern !== suggestion.rawPattern))
+        toast.success(`"${suggestion.rawPattern}" kuralı eklendi.`)
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Önerilen kural eklenemedi')
+    } finally {
+      setAddingSuggestionPattern(null)
     }
   }
 
@@ -714,6 +759,45 @@ export default function SettingsPage() {
           </Button>
         </CardHeader>
         <CardContent className="p-0">
+          {suggestions.length > 0 && (
+            <div className="p-4 border-b border-border bg-primary/5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-primary flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Son Harcamalardan Önerilen Kurallar (1-Tıkla Ekle)</span>
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {suggestions.length} öneri
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {suggestions.map((sug) => (
+                  <div
+                    key={sug.rawPattern}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-card px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-foreground truncate">
+                        {sug.rawPattern} → {sug.suggestedMerchantName}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {sug.occurrenceCount} işlem • {sug.suggestedGroup}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={addingSuggestionPattern === sug.rawPattern}
+                      onClick={() => handleQuickAcceptSuggestion(sug)}
+                      className="h-7 text-[11px] px-2.5 shrink-0 border-primary/30 text-primary hover:bg-primary/10"
+                    >
+                      {addingSuggestionPattern === sug.rawPattern ? 'Ekleniyor...' : 'Kural Ekle'}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {/* Desktop Table View */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs" aria-label="Otomatik işyeri eşleştirme kuralları tablosu">

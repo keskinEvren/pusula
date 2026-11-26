@@ -127,6 +127,7 @@ function AgendaContent() {
   const [isDbFallback, setIsDbFallback] = useState(false)
   const [filterTab, setFilterTab] = useState<'all' | 'planned' | 'completed'>('all')
   const [backlogFilterTab, setBacklogFilterTab] = useState<'all' | 'planned' | 'completed'>('all')
+  const [showTimerControls, setShowTimerControls] = useState(false)
 
   // Quick inline add state
   const [quickTitle, setQuickTitle] = useState('')
@@ -1843,9 +1844,26 @@ function AgendaContent() {
               </button>
             </div>
 
-            <span className="text-xs text-muted-foreground hidden sm:inline">
-              Günün Toplamı: {formatMinutesHours(dayItems.reduce((s, i) => s + i.duration_seconds, 0))}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTimerControls((prev) => !prev)}
+                className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors flex items-center gap-1 ${
+                  showTimerControls
+                    ? 'border-primary/40 bg-primary/10 text-primary font-medium'
+                    : 'border-border/60 text-muted-foreground hover:text-foreground'
+                }`}
+                title="Zamanlayıcı / Pomodoro başlat düğmelerini göster veya gizle"
+              >
+                <Clock className="h-3 w-3" />
+                <span>{showTimerControls ? 'Odak Modu (Yalın)' : 'Sayaçları Göster'}</span>
+              </button>
+              {showTimerControls && (
+                <span className="text-xs text-muted-foreground hidden sm:inline">
+                  Günün Toplamı: {formatMinutesHours(dayItems.reduce((s, i) => s + i.duration_seconds, 0))}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Past Uncompleted Carry-over Banner */}
@@ -1984,8 +2002,8 @@ function AgendaContent() {
 
                   {/* Right side: Duration + Actions */}
                   <div className="flex items-center gap-2 shrink-0">
-                    {/* Duration badge */}
-                    {item.duration_seconds > 0 ? (
+                    {/* Duration badge (shown when timer controls enabled or item is active) */}
+                    {(showTimerControls || isItemActive) && item.duration_seconds > 0 ? (
                       <span className="text-xs font-mono font-semibold text-foreground bg-muted/50 px-2 py-1 rounded-md border border-border/40 flex items-center gap-1">
                         <Clock className="h-3 w-3 text-muted-foreground" />
                         <span>{formatMinutesHours(item.duration_seconds)}</span>
@@ -2017,8 +2035,8 @@ function AgendaContent() {
                         </Button>
                       </div>
                     ) : (
-                      /* Start Timer Button (if not completed and not currently active) */
-                      !isCompleted && !isItemActive && (
+                      /* Start Timer Button (revealed in timer mode) */
+                      showTimerControls && !isCompleted && !isItemActive && (
                         <Button
                           size="sm"
                           variant="outline"
