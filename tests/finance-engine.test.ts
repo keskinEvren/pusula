@@ -1030,5 +1030,48 @@ describe('finance-engine', () => {
       expect(pnl.netPnL).toBe(6800)
       expect(pnl.linkedCounts).toEqual({ transactions: 3, subscriptions: 1, incomes: 1 })
     })
+
+    it('döviz ve altın cinsinden borç/alacakları canlı kur ile TRYye çevirir ve net varlığa yansıtır', async () => {
+      const {
+        convertDebtAmountToTry,
+        formatDebtAmount,
+        calculateNetWorth,
+        calculate30DayCashflowRadar,
+      } = await import('@/lib/finance-engine')
+
+      const rates = { USD: 35, EUR: 38, GRAM_ALTIN: 3000, CEYREK_ALTIN: 4900 }
+
+      expect(convertDebtAmountToTry(100, 'USD', rates)).toBe(3500)
+      expect(convertDebtAmountToTry(5, 'GRAM_ALTIN', rates)).toBe(15000)
+      expect(convertDebtAmountToTry(2, 'CEYREK_ALTIN', rates)).toBe(9800)
+      expect(convertDebtAmountToTry(100, 'USD', undefined)).toBe(100)
+
+      expect(formatDebtAmount(5.5, 'GRAM_ALTIN')).toContain('gr Altın')
+      expect(formatDebtAmount(3, 'CEYREK_ALTIN')).toContain('Çeyrek')
+      expect(formatDebtAmount(120, 'USD')).toBe('$120,00')
+      expect(formatDebtAmount(50, 'EUR')).toBe('€50,00')
+
+      const nw = calculateNetWorth(
+        [{ balance: 10000 }],
+        [
+          { type: 'Alacak', remaining: 200, currency: 'USD', status: 'Açık' },
+          { type: 'Borç', remaining: 2, currency: 'GRAM_ALTIN', status: 'Açık' },
+        ],
+        [],
+        [],
+        rates
+      )
+      expect(nw.totalReceivables).toBe(7000)
+      expect(nw.totalOtherDebt).toBe(6000)
+      expect(nw.netWorth).toBe(11000)
+
+      const radar = calculate30DayCashflowRadar({
+        debts: [{ id: 'd1', type: 'Borç', person_or_entity: 'Kuyumcu', currency: 'GRAM_ALTIN', status: 'Açık' }],
+        installments: [{ id: 'i1', debt_id: 'd1', installment_no: 1, due_date: '2026-11-30', amount: 2, status: 'Bekliyor' }],
+        marketRates: rates,
+        referenceDate: '2026-11-26',
+      })
+      expect(radar.totalOutflow).toBe(6000)
+    })
   })
 })

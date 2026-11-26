@@ -231,15 +231,15 @@ export default function DashboardPage() {
   }, [cardTxActivity, scopedCards])
 
   const scopedNetWorthSummary = useMemo(
-    () => calculateScopedNetWorth(accounts, debts, cards, investments),
-    [accounts, debts, cards, investments]
+    () => calculateScopedNetWorth(accounts, debts, cards, investments, marketRates),
+    [accounts, debts, cards, investments, marketRates]
   )
 
   // 1. Calculations via Pure Financial Engine
   const { totalCash, totalReceivables, totalInvestments, totalCardDebt, totalOtherDebt, totalDebt, netWorth } =
     useMemo(
-      () => calculateNetWorth(scopedAccounts, scopedDebts, scopedCards, scopedInvestments),
-      [scopedAccounts, scopedDebts, scopedCards, scopedInvestments]
+      () => calculateNetWorth(scopedAccounts, scopedDebts, scopedCards, scopedInvestments, marketRates),
+      [scopedAccounts, scopedDebts, scopedCards, scopedInvestments, marketRates]
     )
 
   // 2. Active Subscriptions & 6-Month Combined Projection (Read-Only)

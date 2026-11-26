@@ -1,4 +1,5 @@
 import type { Debt, DebtInstallment } from '@/types/database'
+import { convertDebtAmountToTry } from '@/lib/finance-engine'
 import { formatLocalDateInput } from '@/lib/utils'
 
 export interface InstallmentDraft {
@@ -425,7 +426,10 @@ export interface FifoPreviewAllocation {
  * Kişi veya kurum adına göre (büyük/küçük harf duyarsız, boşluk kırpılmış) borç & alacakları gruplar
  * ve her kurum için net pozisyonu (Açık Alacak - Açık Borç) hesaplar.
  */
-export function groupDebtsByEntity(items: Debt[]): EntityDebtGroup[] {
+export function groupDebtsByEntity(
+  items: Debt[],
+  marketRates?: Record<string, number>
+): EntityDebtGroup[] {
   const map = new Map<string, EntityDebtGroup>()
 
   for (const d of items) {
@@ -448,14 +452,15 @@ export function groupDebtsByEntity(items: Debt[]): EntityDebtGroup[] {
     }
 
     group.debts.push(d)
-    const remaining = Math.max(0, Number(d.remaining || 0))
-    const isOpen = d.status !== 'Kapatıldı' && remaining > 0
+    const nativeRemaining = Math.max(0, Number(d.remaining || 0))
+    const remainingTry = convertDebtAmountToTry(nativeRemaining, d.currency, marketRates)
+    const isOpen = d.status !== 'Kapatıldı' && nativeRemaining > 0
 
     if (d.type === 'Alacak' && isOpen) {
-      group.totalReceivableRemaining = Math.round((group.totalReceivableRemaining + remaining) * 100) / 100
+      group.totalReceivableRemaining = Math.round((group.totalReceivableRemaining + remainingTry) * 100) / 100
       group.openReceivableCount += 1
     } else if (d.type === 'Borç' && isOpen) {
-      group.totalDebtRemaining = Math.round((group.totalDebtRemaining + remaining) * 100) / 100
+      group.totalDebtRemaining = Math.round((group.totalDebtRemaining + remainingTry) * 100) / 100
       group.openDebtCount += 1
     }
   }

@@ -4,6 +4,7 @@ import {
   calculateSubscriptionEquivalent,
   calculateIncomeMetrics,
   calculateScopedNetWorth,
+  formatDebtAmount,
   normalizeSubscriptionPeriod,
   type EntityScope,
 } from '@/lib/finance-engine'
@@ -816,7 +817,7 @@ export function generateLifeMarkdown(
       lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
       for (const d of debts) {
         lines.push(
-          `| ${cleanCell(d.type)} | ${cleanCell(formatWithScopeTag(d.person_or_entity, d.entity_scope))} | ${cleanCell(d.category)} | ${cleanCell(formatCurrency(d.principal))} | ${cleanCell(formatCurrency(d.past_payments))} | ${cleanCell(formatCurrency(d.remaining))} | ${cleanCell(d.status)} | ${cleanCell(d.description)} |`
+          `| ${cleanCell(d.type)} | ${cleanCell(formatWithScopeTag(d.person_or_entity, d.entity_scope))} | ${cleanCell(d.category)} | ${cleanCell(formatDebtAmount(d.principal, d.currency))} | ${cleanCell(formatDebtAmount(d.past_payments, d.currency))} | ${cleanCell(formatDebtAmount(d.remaining, d.currency))} | ${cleanCell(d.status)} | ${cleanCell(d.description)} |`
         )
       }
     }

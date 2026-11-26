@@ -7,6 +7,7 @@ export type Json =
   | Json[]
 
 export type EntityScope = 'personal' | 'startup' | 'shared'
+export type DebtCurrency = 'TRY' | 'USD' | 'EUR' | 'GRAM_ALTIN' | 'CEYREK_ALTIN'
 
 export interface Database {
   public: {
@@ -258,6 +259,7 @@ export interface Database {
           category: string
           person_or_entity: string
           entity_scope: EntityScope
+          currency?: DebtCurrency
           description: string | null
           principal: number
           past_payments: number
@@ -273,6 +275,7 @@ export interface Database {
           category?: string
           person_or_entity: string
           entity_scope?: EntityScope
+          currency?: DebtCurrency
           description?: string | null
           principal?: number
           past_payments?: number
@@ -288,6 +291,7 @@ export interface Database {
           category?: string
           person_or_entity?: string
           entity_scope?: EntityScope
+          currency?: DebtCurrency
           description?: string | null
           principal?: number
           past_payments?: number

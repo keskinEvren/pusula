@@ -829,6 +829,93 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     )
     expect(updateAttempt.affectedRows).toBe(0)
   })
+
+  it('migration 038: supports TRY, USD, EUR, GRAM_ALTIN, CEYREK_ALTIN on debts and normalizes legacy backups', async () => {
+    await asUser(userA)
+    const goldDebtId = '38383838-3838-4838-8838-383838383838'
+    const ceyrekDebtId = '39393939-3939-4939-8939-393939393939'
+
+    await db.query(
+      `insert into debts(id, user_id, type, person_or_entity, principal, past_payments, remaining, currency)
+       values ($1, $2, 'Borç', 'Kuyumcu Ahmet', 5, 1, 4, 'GRAM_ALTIN')`,
+      [goldDebtId, userA]
+    )
+    await db.query(
+      `insert into debts(id, user_id, type, person_or_entity, principal, past_payments, remaining, currency)
+       values ($1, $2, 'Alacak', 'Düğün Takı', 3, 0, 3, 'CEYREK_ALTIN')`,
+      [ceyrekDebtId, userA]
+    )
+    await expect(
+      db.query(
+        `insert into debts(id, user_id, type, person_or_entity, principal, past_payments, remaining, currency)
+         values ($1, $2, 'Borç', 'Hatalı Birim', 1, 0, 1, 'BTC')`,
+        ['40404040-4040-4040-8040-404040404040', userA]
+      )
+    ).rejects.toThrow()
+
+    expect((await db.query('select currency from debts where id=$1', [goldDebtId])).rows).toEqual([
+      { currency: 'GRAM_ALTIN' },
+    ])
+
+    const backup = {
+      accounts: [{ id: source, user_id: userA, name: 'Main Account', balance: 1000, created_at: '2026-11-26T00:00:00Z', updated_at: '2026-11-26T00:00:00Z' }],
+      credit_cards: [],
+      transactions: [],
+      debts: [
+        {
+          id: goldDebtId,
+          user_id: userA,
+          type: 'Borç',
+          category: 'Altın',
+          person_or_entity: 'Kuyumcu Ahmet',
+          principal: 5,
+          past_payments: 1,
+          remaining: 4,
+          status: 'Açık',
+          currency: 'GRAM_ALTIN',
+          created_at: '2026-11-26T00:00:00Z',
+          updated_at: '2026-11-26T00:00:00Z',
+        },
+        {
+          id: ceyrekDebtId,
+          user_id: userA,
+          type: 'Alacak',
+          category: 'Diğer',
+          person_or_entity: 'Legacy TRY Debt',
+          principal: 500,
+          past_payments: 0,
+          remaining: 500,
+          status: 'Açık',
+          created_at: '2026-11-26T00:00:00Z',
+          updated_at: '2026-11-26T00:00:00Z',
+        },
+      ],
+      debt_installments: [],
+      subscriptions: [],
+      incomes: [],
+      statement_imports: [],
+      merchant_mappings: [],
+      investments: [],
+      projects: [],
+      agenda_items: [],
+      routines: [],
+      routine_logs: [],
+      journal_entries: [],
+      card_statements: [],
+    }
+
+    const res = await db.query<{ result: { success: boolean } }>(
+      'select fn_restore_vault_replace_atomic($1::jsonb) as result',
+      [JSON.stringify(backup)]
+    )
+    expect(res.rows[0].result.success).toBe(true)
+    expect((await db.query('select currency from debts where id=$1', [goldDebtId])).rows).toEqual([
+      { currency: 'GRAM_ALTIN' },
+    ])
+    expect((await db.query('select currency from debts where id=$1', [ceyrekDebtId])).rows).toEqual([
+      { currency: 'TRY' },
+    ])
+  })
 })
 
 

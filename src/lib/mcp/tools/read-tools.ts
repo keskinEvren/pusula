@@ -130,7 +130,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           projectsRes,
         ] = await Promise.all([
           ctx.supabase.from('accounts').select('id, name, type, balance, entity_scope').eq('user_id', uid),
-          ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, status, entity_scope').eq('user_id', uid),
+          ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, currency, status, entity_scope').eq('user_id', uid),
           ctx.supabase
             .from('credit_cards')
             .select('id, bank, card_name, current_debt, statement_debt, minimum_payment, due_date, entity_scope')

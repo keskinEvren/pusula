@@ -61,15 +61,99 @@ export function round2(num: number): number {
   return Math.round((num + Number.EPSILON) * 100) / 100
 }
 
+export type DebtCurrency = 'TRY' | 'USD' | 'EUR' | 'GRAM_ALTIN' | 'CEYREK_ALTIN'
+
+export interface DebtCurrencyOption {
+  value: DebtCurrency
+  label: string
+  shortLabel: string
+  symbol: string
+}
+
+export const DEBT_CURRENCY_OPTIONS: DebtCurrencyOption[] = [
+  { value: 'TRY', label: 'Türk Lirası (₺)', shortLabel: '₺', symbol: '₺' },
+  { value: 'USD', label: 'ABD Doları ($)', shortLabel: 'USD', symbol: '$' },
+  { value: 'EUR', label: 'Euro (€)', shortLabel: 'EUR', symbol: '€' },
+  { value: 'GRAM_ALTIN', label: 'Gram Altın (gr)', shortLabel: 'gr Altın', symbol: 'gr' },
+  { value: 'CEYREK_ALTIN', label: 'Çeyrek Altın (adet)', shortLabel: 'Çeyrek', symbol: 'Çeyrek' },
+]
+
+export function getDebtCurrencyMeta(currency?: string | null): DebtCurrencyOption {
+  const normalized = (currency || 'TRY').toUpperCase()
+  return (
+    DEBT_CURRENCY_OPTIONS.find((opt) => opt.value === normalized) || DEBT_CURRENCY_OPTIONS[0]
+  )
+}
+
+/**
+ * Converts a debt/receivable amount to TRY using live marketRates when currency != TRY.
+ * Falls back to raw amount when no valid live rate is supplied so existing callers/tests without rates remain safe.
+ */
+export function convertDebtAmountToTry(
+  amount: number | null | undefined,
+  currency?: string | null,
+  marketRates?: Record<string, number>
+): number {
+  const numeric = Number(amount || 0)
+  if (!Number.isFinite(numeric)) return 0
+  const cur = (currency || 'TRY').toUpperCase()
+  if (cur === 'TRY') return round2(numeric)
+  const rate = marketRates?.[cur]
+  if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) {
+    return round2(numeric * rate)
+  }
+  return round2(numeric)
+}
+
+/**
+ * Formats a debt/receivable amount in its native unit (TRY, USD, EUR, Gram Altın, Çeyrek Altın).
+ */
+export function formatDebtAmount(
+  amount: number | null | undefined,
+  currency?: string | null
+): string {
+  const numeric = round2(Number(amount || 0))
+  const cur = (currency || 'TRY').toUpperCase()
+
+  if (cur === 'GRAM_ALTIN') {
+    const formatted = new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }).format(numeric)
+    return `${formatted} gr Altın`
+  }
+
+  if (cur === 'CEYREK_ALTIN') {
+    const formatted = new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }).format(numeric)
+    return `${formatted} Çeyrek`
+  }
+
+  const symbol = cur === 'USD' ? '$' : cur === 'EUR' ? '€' : '₺'
+  const formatted = new Intl.NumberFormat('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numeric)
+  return `${symbol}${formatted}`
+}
+
 /**
  * 1. Net Varlık Hesabı
  * Net Varlık = (Hazır Para + Kesin Alacaklar + Yatırımlar/Portföy) - (Kredi Kartı Borçları + Diğer Borçlar)
  */
 export function calculateNetWorth(
   accounts: Array<{ balance: number | null | undefined }>,
-  debts: Array<{ type: string; remaining: number | null | undefined; status?: string | null }>,
+  debts: Array<{
+    type: string
+    remaining: number | null | undefined
+    status?: string | null
+    currency?: string | null
+  }>,
   cards: Array<{ current_debt: number | null | undefined }>,
-  investments?: Array<{ quantity: number | null | undefined; current_price: number | null | undefined }>
+  investments?: Array<{ quantity: number | null | undefined; current_price: number | null | undefined }>,
+  marketRates?: Record<string, number>
 ): NetWorthBreakdown {
   const totalCash = round2(
     accounts.reduce((sum, a) => sum + Number(a.balance || 0), 0)
@@ -80,7 +164,7 @@ export function calculateNetWorth(
   const totalReceivables = round2(
     activeDebts
       .filter((d) => d.type === 'Alacak')
-      .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
+      .reduce((sum, d) => sum + convertDebtAmountToTry(d.remaining, d.currency, marketRates), 0)
   )
 
   const totalInvestments = round2(
@@ -97,7 +181,7 @@ export function calculateNetWorth(
   const totalOtherDebt = round2(
     activeDebts
       .filter((d) => d.type === 'Borç')
-      .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
+      .reduce((sum, d) => sum + convertDebtAmountToTry(d.remaining, d.currency, marketRates), 0)
   )
 
   const totalDebt = round2(totalCardDebt + totalOtherDebt)
@@ -1062,6 +1146,7 @@ export function calculate30DayCashflowRadar(params: {
     type: 'Borç' | 'Alacak' | string
     person_or_entity?: string | null
     status?: string | null
+    currency?: string | null
   }>
   subscriptions?: Array<{
     id: string
@@ -1126,6 +1211,7 @@ export function calculate30DayCashflowRadar(params: {
     if (parent?.status === 'Kapatıldı') continue
     const isReceivable = parent?.type === 'Alacak'
     const daysDiff = calculateDayDifference(windowStart, due)
+    const convertedAmt = convertDebtAmountToTry(amt, parent?.currency, rates)
 
     events.push({
       id: `inst-${inst.id}`,
@@ -1133,7 +1219,7 @@ export function calculate30DayCashflowRadar(params: {
       direction: isReceivable ? 'inflow' : 'outflow',
       source: 'debt_installment',
       label: `${parent?.person_or_entity || 'Taksit'} (#${inst.installment_no || 1})`,
-      amount: amt,
+      amount: convertedAmt,
       urgent: !isReceivable && daysDiff <= 5,
     })
   }
@@ -1334,16 +1420,24 @@ export function matchesTransactionScope(
  */
 export function calculateScopedNetWorth(
   accounts: Array<{ balance: number | null | undefined; entity_scope?: EntityScope | string | null }>,
-  debts: Array<{ type: string; remaining: number | null | undefined; status?: string | null; entity_scope?: EntityScope | string | null }>,
+  debts: Array<{
+    type: string
+    remaining: number | null | undefined
+    status?: string | null
+    entity_scope?: EntityScope | string | null
+    currency?: string | null
+  }>,
   cards: Array<{ current_debt: number | null | undefined; entity_scope?: EntityScope | string | null }>,
-  investments?: Array<{ quantity: number | null | undefined; current_price: number | null | undefined; entity_scope?: EntityScope | string | null }>
+  investments?: Array<{ quantity: number | null | undefined; current_price: number | null | undefined; entity_scope?: EntityScope | string | null }>,
+  marketRates?: Record<string, number>
 ): ScopedNetWorthBreakdown {
   const byScope = (scope: EntityScopeFilter) =>
     calculateNetWorth(
       accounts.filter((a) => matchesEntityScope(a.entity_scope, scope)),
       debts.filter((d) => matchesEntityScope(d.entity_scope, scope)),
       cards.filter((c) => matchesEntityScope(c.entity_scope, scope)),
-      (investments || []).filter((inv) => matchesEntityScope(inv.entity_scope, scope))
+      (investments || []).filter((inv) => matchesEntityScope(inv.entity_scope, scope)),
+      marketRates
     )
 
   return {

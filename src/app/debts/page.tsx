@@ -46,7 +46,12 @@ import {
   type InstallmentDraft,
 } from '@/lib/debt-utils'
 import {
+  DEBT_CURRENCY_OPTIONS,
+  convertDebtAmountToTry,
+  formatDebtAmount,
+  getDebtCurrencyMeta,
   matchesEntityScope,
+  type DebtCurrency,
   type EntityScope,
   type EntityScopeFilter,
 } from '@/lib/finance-engine'
@@ -77,6 +82,7 @@ function DebtsContent() {
   const [debts, setDebts] = useState<Debt[]>([])
   const [installments, setInstallments] = useState<DebtInstallment[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [marketRates, setMarketRates] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [togglingInstallmentId, setTogglingInstallmentId] = useState<string | null>(null)
@@ -133,6 +139,7 @@ function DebtsContent() {
     id: '',
     type: 'Borç' as 'Borç' | 'Alacak',
     entity_scope: 'personal' as EntityScope,
+    currency: 'TRY' as DebtCurrency,
     category: 'Mağaza & Alışveriş',
     person_or_entity: '',
     description: '',
@@ -156,6 +163,14 @@ function DebtsContent() {
 
   useEffect(() => {
     loadData()
+    fetch('/api/market-prices')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.baseRates && typeof data.baseRates === 'object') {
+          setMarketRates(data.baseRates)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -236,11 +251,11 @@ function DebtsContent() {
 
   const totalReceivables = scopedDebts
     .filter((d) => d.type === 'Alacak' && d.status !== 'Kapatıldı')
-    .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
+    .reduce((sum, d) => sum + convertDebtAmountToTry(d.remaining, d.currency, marketRates), 0)
 
   const totalDebts = scopedDebts
     .filter((d) => d.type === 'Borç' && d.status !== 'Kapatıldı')
-    .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
+    .reduce((sum, d) => sum + convertDebtAmountToTry(d.remaining, d.currency, marketRates), 0)
 
   const netBalance = totalReceivables - totalDebts
 
@@ -296,18 +311,18 @@ function DebtsContent() {
         return debtSortOrder === 'asc' ? cmp : -cmp
       }
       if (debtSortField === 'principal') {
-        const aVal = Number(a.principal || 0)
-        const bVal = Number(b.principal || 0)
+        const aVal = convertDebtAmountToTry(a.principal, a.currency, marketRates)
+        const bVal = convertDebtAmountToTry(b.principal, b.currency, marketRates)
         return debtSortOrder === 'asc' ? aVal - bVal : bVal - aVal
       }
       if (debtSortField === 'remaining') {
-        const aVal = Number(a.remaining || 0)
-        const bVal = Number(b.remaining || 0)
+        const aVal = convertDebtAmountToTry(a.remaining, a.currency, marketRates)
+        const bVal = convertDebtAmountToTry(b.remaining, b.currency, marketRates)
         return debtSortOrder === 'asc' ? aVal - bVal : bVal - aVal
       }
       return 0
     })
-  }, [scopedDebts, typeFilter, statusFilter, searchQuery, debtSortField, debtSortOrder, nextDueDates])
+  }, [scopedDebts, typeFilter, statusFilter, searchQuery, debtSortField, debtSortOrder, nextDueDates, marketRates])
 
   // Accordion toggle
   const toggleAccordion = (debtId: string) => {
@@ -472,6 +487,7 @@ function DebtsContent() {
       id: '',
       type: initialType,
       entity_scope: scopeFilter === 'startup' || scopeFilter === 'shared' ? scopeFilter : 'personal',
+      currency: 'TRY',
       category: initialType === 'Alacak' ? 'Maaş & Hakediş' : 'Mağaza & Alışveriş',
       person_or_entity: '',
       description: '',
@@ -500,6 +516,7 @@ function DebtsContent() {
       id: debt.id,
       type: debt.type,
       entity_scope: debt.entity_scope || 'personal',
+      currency: debt.currency || 'TRY',
       category: debt.category,
       person_or_entity: debt.person_or_entity,
       description: debt.description || '',
@@ -830,6 +847,7 @@ function DebtsContent() {
             user_id: user.id,
             type: formData.type,
             entity_scope: formData.entity_scope,
+            currency: formData.currency,
             category: formData.category,
             person_or_entity: formData.person_or_entity,
             description: formData.description || null,
@@ -854,6 +872,7 @@ function DebtsContent() {
               user_id: user.id,
               type: formData.type,
               entity_scope: formData.entity_scope,
+              currency: formData.currency,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -913,6 +932,7 @@ function DebtsContent() {
             .update({
               type: formData.type,
               entity_scope: formData.entity_scope,
+              currency: formData.currency,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -947,6 +967,7 @@ function DebtsContent() {
             .update({
               type: formData.type,
               entity_scope: formData.entity_scope,
+              currency: formData.currency,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -1249,7 +1270,7 @@ function DebtsContent() {
 
       {/* VIEW MODE 0: ENTITY-GROUPED NET POSITION + FIFO */}
       {viewMode === 'grouped' && (() => {
-        const entityGroups = groupDebtsByEntity(filteredDebts)
+        const entityGroups = groupDebtsByEntity(filteredDebts, marketRates)
         return (
           <div className="space-y-4">
             {entityGroups.length === 0 ? (
@@ -1260,6 +1281,20 @@ function DebtsContent() {
               entityGroups.map((group) => {
                 const isNetPositive = group.netPosition > 0.01
                 const isNetNegative = group.netPosition < -0.01
+                const hasNonTryReceivable = group.debts.some(
+                  (d) =>
+                    d.type === 'Alacak' &&
+                    d.status !== 'Kapatıldı' &&
+                    Number(d.remaining || 0) > 0 &&
+                    (d.currency || 'TRY') !== 'TRY'
+                )
+                const hasNonTryDebt = group.debts.some(
+                  (d) =>
+                    d.type === 'Borç' &&
+                    d.status !== 'Kapatıldı' &&
+                    Number(d.remaining || 0) > 0 &&
+                    (d.currency || 'TRY') !== 'TRY'
+                )
 
                 return (
                   <Card
@@ -1314,7 +1349,7 @@ function DebtsContent() {
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
-                          {group.totalReceivableRemaining > 0 && (
+                          {group.totalReceivableRemaining > 0 && !hasNonTryReceivable && (
                             <Button
                               size="sm"
                               onClick={() =>
@@ -1330,7 +1365,7 @@ function DebtsContent() {
                               Toplu Tahsilat (FIFO)
                             </Button>
                           )}
-                          {group.totalDebtRemaining > 0 && (
+                          {group.totalDebtRemaining > 0 && !hasNonTryDebt && (
                             <Button
                               size="sm"
                               onClick={() =>
@@ -1381,19 +1416,26 @@ function DebtsContent() {
                                 )}
                               </div>
                               <div className="text-[11px] text-muted-foreground font-mono">
-                                Toplam: {formatCurrency(item.principal)} • İşlenen: {formatCurrency(item.past_payments)}
+                                Toplam: {formatDebtAmount(item.principal, item.currency)} • İşlenen: {formatDebtAmount(item.past_payments, item.currency)}
                               </div>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                              <span
-                                className={cn(
-                                  'font-mono font-bold text-sm mr-1',
-                                  rem > 0 ? (isDebt ? 'text-rose-400' : 'text-emerald-400') : 'text-muted-foreground'
+                              <div className="text-right mr-1">
+                                <span
+                                  className={cn(
+                                    'font-mono font-bold text-sm block',
+                                    rem > 0 ? (isDebt ? 'text-rose-400' : 'text-emerald-400') : 'text-muted-foreground'
+                                  )}
+                                >
+                                  {rem > 0 ? formatDebtAmount(rem, item.currency) : 'Kapandı'}
+                                </span>
+                                {rem > 0 && item.currency && item.currency !== 'TRY' && (marketRates[item.currency] || 0) > 0 && (
+                                  <span className="text-[10px] font-mono text-muted-foreground block">
+                                    ≈ {formatCurrency(convertDebtAmountToTry(rem, item.currency, marketRates))}
+                                  </span>
                                 )}
-                              >
-                                {rem > 0 ? formatCurrency(rem) : 'Kapandı'}
-                              </span>
+                              </div>
                               {!isClosed && itemInstallments.length === 0 && (
                                 <Button
                                   size="sm"
@@ -1544,13 +1586,18 @@ function DebtsContent() {
                                   : 'text-muted-foreground'
                               )}
                             >
-                              {remaining > 0 ? formatCurrency(remaining) : 'Tamamı Kapandı'}
+                              {remaining > 0 ? formatDebtAmount(remaining, item.currency) : 'Tamamı Kapandı'}
                             </div>
+                            {remaining > 0 && item.currency && item.currency !== 'TRY' && (marketRates[item.currency] || 0) > 0 && (
+                              <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                                ≈ {formatCurrency(convertDebtAmountToTry(remaining, item.currency, marketRates))}
+                              </div>
+                            )}
                           </div>
                           <div className="text-right">
                             <div className="text-[11px] text-muted-foreground">Toplam Hesap</div>
                             <div className="text-xs font-mono font-medium text-foreground/80 mt-0.5">
-                              {formatCurrency(principal)}
+                              {formatDebtAmount(principal, item.currency)}
                             </div>
                           </div>
                         </div>
@@ -1560,7 +1607,7 @@ function DebtsContent() {
                           <div className="flex justify-between text-[11px] text-muted-foreground font-mono">
                             <span>
                               {isDebt ? 'Ödenen: ' : 'Tahsil: '}
-                              <strong>{formatCurrency(pastPayments)}</strong>
+                              <strong>{formatDebtAmount(pastPayments, item.currency)}</strong>
                             </span>
                             <span>%{progressPct}</span>
                           </div>
@@ -1586,7 +1633,7 @@ function DebtsContent() {
                               <div className="font-semibold text-foreground">
                                 {formatDate(summary.nextInstallment.due_date)} •{' '}
                                 <span className={isDebt ? 'text-rose-400' : 'text-emerald-400'}>
-                                  {formatCurrency(Number(summary.nextInstallment.amount))}
+                                  {formatDebtAmount(Number(summary.nextInstallment.amount), item.currency)}
                                 </span>
                               </div>
                             </div>
@@ -1665,7 +1712,7 @@ function DebtsContent() {
 
                                       <div className="flex items-center gap-2 font-mono">
                                         <span className="font-bold text-foreground">
-                                          {formatCurrency(inst.amount)}
+                                          {formatDebtAmount(inst.amount, item.currency)}
                                         </span>
                                         <Button
                                           size="sm"
@@ -1979,7 +2026,7 @@ function DebtsContent() {
                                       {formatDate(summary.nextInstallment.due_date)}
                                     </span>
                                     <span className="font-semibold text-foreground">
-                                      • {formatCurrency(Number(summary.nextInstallment.amount))}
+                                      • {formatDebtAmount(Number(summary.nextInstallment.amount), item.currency)}
                                     </span>
                                   </div>
                                 )}
@@ -1996,22 +2043,29 @@ function DebtsContent() {
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums text-muted-foreground whitespace-nowrap">
-                            {formatCurrency(principal)}
+                            {formatDebtAmount(principal, item.currency)}
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono text-xs tabular-nums text-muted-foreground/80 whitespace-nowrap">
-                            {pastPayments > 0 ? formatCurrency(pastPayments) : '-'}
+                            {pastPayments > 0 ? formatDebtAmount(pastPayments, item.currency) : '-'}
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono text-xs font-semibold tabular-nums text-foreground whitespace-nowrap">
                             {remaining > 0 ? (
-                              <span
-                                className={
-                                  item.type === 'Alacak' ? 'text-emerald-400' : 'text-rose-400'
-                                }
-                              >
-                                {formatCurrency(remaining)}
-                              </span>
+                              <div>
+                                <span
+                                  className={
+                                    item.type === 'Alacak' ? 'text-emerald-400' : 'text-rose-400'
+                                  }
+                                >
+                                  {formatDebtAmount(remaining, item.currency)}
+                                </span>
+                                {item.currency && item.currency !== 'TRY' && (marketRates[item.currency] || 0) > 0 && (
+                                  <div className="text-[10px] font-normal text-muted-foreground">
+                                    ≈ {formatCurrency(convertDebtAmountToTry(remaining, item.currency, marketRates))}
+                                  </div>
+                                )}
+                              </div>
                             ) : (
                               <span className="text-muted-foreground/60">-</span>
                             )}
@@ -2201,11 +2255,11 @@ function DebtsContent() {
                   {targetDebtForShopping.person_or_entity}
                 </div>
                 <div className="text-[11px] text-muted-foreground font-sans">
-                  Mevcut Plan: {installmentsByDebtId[targetDebtForShopping.id]?.length || 0} Gün • Toplam: {formatCurrency(targetDebtForShopping.principal)}
+                  Mevcut Plan: {installmentsByDebtId[targetDebtForShopping.id]?.length || 0} Gün • Toplam: {formatDebtAmount(targetDebtForShopping.principal, targetDebtForShopping.currency)}
                 </div>
               </div>
               <Badge variant="secondary" className="font-mono text-xs font-bold text-foreground">
-                Kalan: {formatCurrency(targetDebtForShopping.remaining)}
+                Kalan: {formatDebtAmount(targetDebtForShopping.remaining, targetDebtForShopping.currency)}
               </Badge>
             </div>
 
@@ -2251,7 +2305,9 @@ function DebtsContent() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Aylık Taksit Tutarı (₺)</label>
+                  <label className="text-xs font-semibold text-foreground">
+                    Aylık Taksit Tutarı ({getDebtCurrencyMeta(targetDebtForShopping.currency).shortLabel})
+                  </label>
                   <Input
                     type="text"
                     required
@@ -2305,19 +2361,19 @@ function DebtsContent() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground font-sans">Toplam Tutar:</span>
-                <span>{formatCurrency(selectedDebt.principal)}</span>
+                <span>{formatDebtAmount(selectedDebt.principal, selectedDebt.currency)}</span>
               </div>
               <div className="flex justify-between text-sm pt-1 border-t border-border">
                 <span className="text-muted-foreground font-sans font-semibold">Mevcut Kalan:</span>
                 <span className="font-bold text-emerald-500 font-mono text-base">
-                  {formatCurrency(selectedDebt.remaining)}
+                  {formatDebtAmount(selectedDebt.remaining, selectedDebt.currency)}
                 </span>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="deduct-amount" className="text-xs font-semibold text-foreground">
-                {selectedDebt.type === 'Alacak' ? 'Tahsil Edilen Tutar' : 'Düşülecek Tutar'}
+                {selectedDebt.type === 'Alacak' ? 'Tahsil Edilen Tutar' : 'Düşülecek Tutar'} ({getDebtCurrencyMeta(selectedDebt.currency).shortLabel})
               </label>
               <Input
                 id="deduct-amount"
@@ -2628,9 +2684,9 @@ function DebtsContent() {
             </div>
           </div>
 
-          {/* Description & Scope */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="space-y-1 sm:col-span-2">
+          {/* Description, Scope & Currency */}
+          <div className="space-y-2.5">
+            <div className="space-y-1">
               <label htmlFor="form-description" className="text-xs font-semibold text-foreground">
                 Açıklama (Opsiyonel)
               </label>
@@ -2646,22 +2702,41 @@ function DebtsContent() {
                 className="text-xs"
               />
             </div>
-            <div className="space-y-1">
-              <label htmlFor="form-entity-scope" className="text-xs font-semibold text-foreground">
-                Kapsam
-              </label>
-              <Select
-                id="form-entity-scope"
-                value={formData.entity_scope}
-                onChange={(e) => setFormData({ ...formData, entity_scope: e.target.value as EntityScope })}
-                className="text-xs"
-              >
-                {ENTITY_SCOPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label htmlFor="form-entity-scope" className="text-xs font-semibold text-foreground">
+                  Kapsam
+                </label>
+                <Select
+                  id="form-entity-scope"
+                  value={formData.entity_scope}
+                  onChange={(e) => setFormData({ ...formData, entity_scope: e.target.value as EntityScope })}
+                  className="text-xs"
+                >
+                  {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="form-currency" className="text-xs font-semibold text-foreground">
+                  Birim / Para Birimi
+                </label>
+                <Select
+                  id="form-currency"
+                  value={formData.currency}
+                  onChange={(e) => setFormData({ ...formData, currency: e.target.value as DebtCurrency })}
+                  className="text-xs"
+                >
+                  {DEBT_CURRENCY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
           </div>
 
@@ -2670,8 +2745,9 @@ function DebtsContent() {
             <div className="space-y-3 pt-1 border-t border-border">
               <HeroCurrencyInput
                 id="form-principal"
-                label="Toplam Tutar"
+                label={`Toplam Tutar (${getDebtCurrencyMeta(formData.currency).shortLabel})`}
                 type={formData.type === 'Alacak' ? 'income' : 'expense'}
+                currencySymbol={getDebtCurrencyMeta(formData.currency).symbol}
                 value={formData.principal}
                 onChange={(val) => setFormData({ ...formData, principal: val })}
                 placeholder="0.00"
@@ -2680,8 +2756,8 @@ function DebtsContent() {
               <div className="space-y-1">
                 <label htmlFor="form-past-payments" className="text-xs font-semibold text-foreground">
                   {formData.type === 'Alacak'
-                    ? 'Daha Önce Tahsil Edilen Tutar'
-                    : 'Daha Önce Ödenen Tutar'}
+                    ? 'Daha Önce Tahsil Edilen'
+                    : 'Daha Önce Ödenen'} ({getDebtCurrencyMeta(formData.currency).shortLabel})
                 </label>
                 <Input
                   id="form-past-payments"
@@ -2837,7 +2913,9 @@ function DebtsContent() {
                         <tr>
                           <th className="py-2 px-2.5 w-10 text-center">#</th>
                           <th className="py-2 px-2 w-32">Vade Tarihi</th>
-                          <th className="py-2 px-2 w-28">Tutar (₺)</th>
+                          <th className="py-2 px-2 w-28">
+                            Tutar ({getDebtCurrencyMeta(formData.currency).shortLabel})
+                          </th>
                           <th className="py-2 px-2 w-28">Durum</th>
                           <th className="py-2 px-2">Not / Alışveriş</th>
                           <th className="py-2 px-2 w-10 text-center">Sil</th>
@@ -2921,7 +2999,7 @@ function DebtsContent() {
                         Toplam Hesap
                       </div>
                       <div className="text-foreground font-bold mt-0.5 text-sm">
-                        {formatCurrency(draftSummary.totalAmount)}
+                        {formatDebtAmount(draftSummary.totalAmount, formData.currency)}
                       </div>
                     </div>
                     <div>
@@ -2929,7 +3007,7 @@ function DebtsContent() {
                         {formData.type === 'Alacak' ? 'Tahsil Edilen' : 'Ödenen'}
                       </div>
                       <div className="text-emerald-400 font-bold mt-0.5 text-sm">
-                        {formatCurrency(draftSummary.paidAmount)}
+                        {formatDebtAmount(draftSummary.paidAmount, formData.currency)}
                       </div>
                     </div>
                     <div>
@@ -2942,7 +3020,7 @@ function DebtsContent() {
                           formData.type === 'Alacak' ? 'text-emerald-400' : 'text-rose-400'
                         )}
                       >
-                        {formatCurrency(draftSummary.remainingAmount)}
+                        {formatDebtAmount(draftSummary.remainingAmount, formData.currency)}
                       </div>
                     </div>
                   </div>
