@@ -8,6 +8,7 @@ import {
   Check,
   ChevronRight,
   Sparkles,
+  Moon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { requireMutationData } from '@/lib/supabase/mutation'
@@ -26,7 +27,11 @@ import {
 const STORAGE_KEY_ROUTINES = 'pusula_local_routines'
 const STORAGE_KEY_LOGS = 'pusula_local_routine_logs'
 
-export function DashboardRoutineStrip() {
+export function DashboardRoutineStrip({
+  onOpenEveningCheckin,
+}: {
+  onOpenEveningCheckin?: () => void
+} = {}) {
   const { toast } = useToast()
   const [routines, setRoutines] = useState<Routine[]>([])
   const [logs, setLogs] = useState<RoutineLog[]>([])
@@ -112,6 +117,11 @@ export function DashboardRoutineStrip() {
     }
 
     loadData()
+    const handleReload = () => loadData()
+    window.addEventListener('pusula:routines-changed', handleReload)
+    return () => {
+      window.removeEventListener('pusula:routines-changed', handleReload)
+    }
   }, [todayStr])
 
   // O anki zaman dilimine ait aktif rutinler (başlangıç tarihi bugüne kadar olanlar)
@@ -282,8 +292,18 @@ export function DashboardRoutineStrip() {
           })}
         </div>
 
-        {/* Sağ Taraf: Gökyüzü Modülü Linki */}
-        <div className="flex items-center justify-end shrink-0 pl-1">
+        {/* Sağ Taraf: Gün Sonu Check-in & Gökyüzü Modülü Linki */}
+        <div className="flex items-center justify-end gap-3 shrink-0 pl-1">
+          {onOpenEveningCheckin && (
+            <button
+              type="button"
+              onClick={onOpenEveningCheckin}
+              className="flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors"
+            >
+              <Moon className="h-3.5 w-3.5" />
+              <span>Gün Sonu Check-in</span>
+            </button>
+          )}
           <Link
             href="/routines"
             className="flex items-center gap-1 text-xs font-semibold text-primary hover:text-primary/80 transition-colors"

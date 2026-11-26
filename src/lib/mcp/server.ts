@@ -3,6 +3,7 @@ import type { McpAuthContext } from './types'
 import { registerReadTools } from './tools/read-tools'
 import { registerLifeWriteTools } from './tools/life-write-tools'
 import { registerFinanceTools } from './tools/finance-tools'
+import { registerPrompts } from './prompts'
 
 export function createPusulaMcpServer(ctx: McpAuthContext): McpServer {
   const server = new McpServer(
@@ -14,6 +15,7 @@ export function createPusulaMcpServer(ctx: McpAuthContext): McpServer {
       capabilities: {
         tools: {},
         resources: {},
+        prompts: {},
       },
       instructions:
         'Pusula Kişisel Yönetim & Finans MCP Sunucusu. Şifre kasası (credentials) erişime tamamen kapalıdır. ' +
@@ -24,6 +26,7 @@ export function createPusulaMcpServer(ctx: McpAuthContext): McpServer {
   registerReadTools(server, ctx)
   registerLifeWriteTools(server, ctx)
   registerFinanceTools(server, ctx)
+  registerPrompts(server)
 
   return server
 }

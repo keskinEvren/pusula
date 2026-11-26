@@ -20,10 +20,12 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Banknote,
+  Moon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/layout/page-header'
 import { DashboardRoutineStrip } from '@/components/routines/dashboard-routine-strip'
+import { EveningCheckinModal } from '@/components/modals/evening-checkin-modal'
 import { useToast } from '@/lib/toast-context'
 import {
   type VaultResetRequest,
@@ -74,6 +76,7 @@ export default function DashboardPage() {
   // Kasa Acil Durum Sıfırlama Karantinası State
   const [vaultResetRequest, setVaultResetRequest] = useState<VaultResetRequest | null>(null)
   const [remainingTimeDisplay, setRemainingTimeDisplay] = useState('')
+  const [isEveningCheckinOpen, setIsEveningCheckinOpen] = useState(false)
 
   useEffect(() => {
     async function loadDashboardData() {
@@ -316,6 +319,15 @@ export default function DashboardPage() {
         description="Finansal durumunuz, yaklaşan ödemeleriniz ve aktif projeleriniz"
         actions={
           <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsEveningCheckinOpen(true)}
+              className="flex-1 sm:flex-initial gap-2 h-9 text-xs border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
+            >
+              <Moon className="h-4 w-4" />
+              Gün Sonu Check-in
+            </Button>
             <Link href="/import" className="flex-1 sm:flex-initial">
               <Button className="w-full sm:w-auto gap-2 shadow-sm h-9 text-xs font-semibold">
                 <Receipt className="h-4 w-4" />
@@ -371,7 +383,7 @@ export default function DashboardPage() {
       )}
 
       {/* 3-Saniyelik Günlük Rutin Şeridi */}
-      <DashboardRoutineStrip />
+      <DashboardRoutineStrip onOpenEveningCheckin={() => setIsEveningCheckinOpen(true)} />
 
       {/* Focus Gate Capacity Warning */}
       {isCapacityFull && (
@@ -773,6 +785,12 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <EveningCheckinModal
+        isOpen={isEveningCheckinOpen}
+        onClose={() => setIsEveningCheckinOpen(false)}
+        projects={projects}
+      />
     </div>
   )
 }

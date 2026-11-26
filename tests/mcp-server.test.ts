@@ -312,5 +312,47 @@ describe('MCP auth, guardrails, and HTTP transport', () => {
     expect(parsedBody.idempotent_replay).toBe(true)
     expect(parsedBody.transaction_id).toBe('tx-existing')
     expect(financeMock.getRpcCalls()).toBe(0)
+
+    // 5. MCP workflow prompts list & get
+    const promptsListRes = await POST(
+      new Request('https://pusula.test/api/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'prompts/list',
+          params: {},
+        }),
+      })
+    )
+    const promptsListJson = await promptsListRes.json()
+    const promptNames = (promptsListJson.result?.prompts || []).map((p: { name: string }) => p.name)
+    expect(promptNames).toEqual(
+      expect.arrayContaining(['sabah_brifingi', 'aksam_kapanisi', 'haftalik_finans_denetimi'])
+    )
+
+    const promptGetRes = await POST(
+      new Request('https://pusula.test/api/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'prompts/get',
+          params: { name: 'aksam_kapanisi', arguments: { day_summary: 'Harika gündü' } },
+        }),
+      })
+    )
+    const promptGetJson = await promptGetRes.json()
+    expect(promptGetJson.result?.messages?.[0]?.content?.text).toContain('Harika gündü')
   })
 })
