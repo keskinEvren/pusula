@@ -246,7 +246,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
         amount: z.number().positive(),
         description: z.string().min(1).max(240),
         date: z.string().optional(),
-        account_id: z.string().uuid().nullable().optional().describe('Kart Ödemesinde hesaptan bağımsız ara ödeme için null bırakılabilir'),
+        account_id: z.string().uuid().nullable().optional().describe('Ödeme/tahsilat bir banka hesabından geçmiyorsa null bırakılabilir'),
         account_name: z.string().optional(),
         idempotency_key: z.string().max(128).optional(),
       }),
@@ -275,11 +275,6 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
             })
             if (!acc.ok) return { result: mcpErr(acc.error), errorMessage: acc.error }
             resolvedAccountId = acc.accountId
-          } else if (args.type !== 'Kart Ödemesi') {
-            return {
-              result: mcpErr(`${args.type} işlemi için kaynak/hedef hesap (account_id veya account_name) belirtilmelidir.`),
-              errorMessage: 'Hesap belirtilmelidir.',
-            }
           }
 
           const rpcRes = await invokeAtomicRpc(ctx, 'fn_record_payment_atomic', {
@@ -456,6 +451,80 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
 
           if (error) return { result: mcpErr(error.message), errorMessage: error.message }
           return { result: mcpOk({ success: true, subscription: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'record_entity_payment_fifo',
+    {
+      title: 'Kuruma Toplu Ödeme / Tahsilat (FIFO)',
+      description:
+        'Aynı kişi veya kurum altındaki açık alacaklara ya da borçlara, en eski kayıttan başlayarak (FIFO) tek seferde atomik ödeme veya tahsilat uygular.',
+      inputSchema: z.object({
+        person_or_entity: z.string().min(1).max(160),
+        type: z.enum(['Tahsilat', 'Borç Ödemesi']),
+        amount: z.number().positive(),
+        description: z.string().min(1).max(240),
+        date: z.string().optional(),
+        account_id: z.string().uuid().nullable().optional().describe('Banka hesabına işlenmeyecekse null bırakılabilir'),
+        account_name: z.string().optional(),
+        idempotency_key: z.string().max(128).optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'record_entity_payment_fifo', scope: 'write:finance', input: args, entityType: 'debt' },
+        async () => {
+          const cached = await checkIdempotency(ctx, args.idempotency_key, 'record_entity_payment_fifo')
+          if (cached) return { result: mcpOk(cached) }
+
+          const amountCheck = validateFinanceAmount(ctx, args.amount)
+          if (!amountCheck.ok) return { result: mcpErr(amountCheck.error), errorMessage: amountCheck.error }
+
+          const dateCheck = validateFinanceDate(args.date || getTodayIstanbulYmd())
+          if (!dateCheck.ok) return { result: mcpErr(dateCheck.error), errorMessage: dateCheck.error }
+
+          let resolvedAccountId: string | null = null
+          if (args.account_id || args.account_name) {
+            const acc = await resolveAccountOrCard(ctx, {
+              accountId: args.account_id ?? undefined,
+              accountName: args.account_name,
+              allowCard: false,
+            })
+            if (!acc.ok) return { result: mcpErr(acc.error), errorMessage: acc.error }
+            resolvedAccountId = acc.accountId
+          }
+
+          const rpcRes = await invokeAtomicRpc(ctx, 'fn_record_entity_fifo_payment_atomic', {
+            date: dateCheck.date,
+            amount: amountCheck.amount,
+            description: args.description.trim(),
+            type: args.type,
+            person_or_entity: args.person_or_entity.trim(),
+            account_id: resolvedAccountId,
+          })
+
+          if (!rpcRes.success) {
+            const msg = rpcRes.error || 'Kurum bazlı toplu ödeme/tahsilat kaydedilemedi.'
+            return { result: mcpErr(msg), errorMessage: msg }
+          }
+
+          const payload = {
+            ...rpcRes,
+            person_or_entity: args.person_or_entity.trim(),
+            type: args.type,
+            amount: amountCheck.amount,
+            date: dateCheck.date,
+          }
+          await storeIdempotency(ctx, args.idempotency_key, 'record_entity_payment_fifo', payload)
+
+          return {
+            result: mcpOk(payload),
+            entityId: typeof rpcRes.transaction_id === 'string' ? rpcRes.transaction_id : null,
+          }
         }
       )
   )

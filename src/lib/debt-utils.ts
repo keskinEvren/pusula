@@ -398,3 +398,145 @@ export function sortDebts(
     return 0
   })
 }
+
+export interface EntityDebtGroup {
+  entityKey: string
+  entityName: string
+  debts: Debt[]
+  totalReceivableRemaining: number
+  totalDebtRemaining: number
+  /** + = Net Alacak, - = Net Borç */
+  netPosition: number
+  openReceivableCount: number
+  openDebtCount: number
+}
+
+export interface FifoPreviewAllocation {
+  debtId: string
+  description: string | null
+  createdAt: string
+  beforeRemaining: number
+  appliedAmount: number
+  afterRemaining: number
+  willClose: boolean
+}
+
+/**
+ * Kişi veya kurum adına göre (büyük/küçük harf duyarsız, boşluk kırpılmış) borç & alacakları gruplar
+ * ve her kurum için net pozisyonu (Açık Alacak - Açık Borç) hesaplar.
+ */
+export function groupDebtsByEntity(items: Debt[]): EntityDebtGroup[] {
+  const map = new Map<string, EntityDebtGroup>()
+
+  for (const d of items) {
+    const cleanName = (d.person_or_entity || 'Diğer').trim() || 'Diğer'
+    const key = cleanName.toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ')
+
+    let group = map.get(key)
+    if (!group) {
+      group = {
+        entityKey: key,
+        entityName: cleanName,
+        debts: [],
+        totalReceivableRemaining: 0,
+        totalDebtRemaining: 0,
+        netPosition: 0,
+        openReceivableCount: 0,
+        openDebtCount: 0,
+      }
+      map.set(key, group)
+    }
+
+    group.debts.push(d)
+    const remaining = Math.max(0, Number(d.remaining || 0))
+    const isOpen = d.status !== 'Kapatıldı' && remaining > 0
+
+    if (d.type === 'Alacak' && isOpen) {
+      group.totalReceivableRemaining = Math.round((group.totalReceivableRemaining + remaining) * 100) / 100
+      group.openReceivableCount += 1
+    } else if (d.type === 'Borç' && isOpen) {
+      group.totalDebtRemaining = Math.round((group.totalDebtRemaining + remaining) * 100) / 100
+      group.openDebtCount += 1
+    }
+  }
+
+  for (const g of map.values()) {
+    g.netPosition = Math.round((g.totalReceivableRemaining - g.totalDebtRemaining) * 100) / 100
+    // En eski açık kayıtlar FIFO sırada kolay görünsün, kapalılar sonda
+    g.debts.sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'Açık' ? -1 : 1
+      return (a.created_at || '').localeCompare(b.created_at || '')
+    })
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    const aHasOpen = a.openReceivableCount + a.openDebtCount > 0
+    const bHasOpen = b.openReceivableCount + b.openDebtCount > 0
+    if (aHasOpen !== bHasOpen) return aHasOpen ? -1 : 1
+    const absDiff = Math.abs(b.netPosition) - Math.abs(a.netPosition)
+    if (Math.abs(absDiff) > 0.01) return absDiff
+    return a.entityName.localeCompare(b.entityName, 'tr-TR')
+  })
+}
+
+/**
+ * Kurum bazlı toplu ödeme / tahsilat tutarının açık kayıtlara FIFO (en eski kayıttan başlayarak)
+ * nasıl dağılacağını UI önizlemesi için hesaplar.
+ */
+export function previewFifoAllocation(
+  items: Debt[],
+  entityName: string,
+  paymentType: 'Tahsilat' | 'Borç Ödemesi',
+  amount: number
+): {
+  allocations: FifoPreviewAllocation[]
+  totalAllocated: number
+  unappliedOverflow: number
+} {
+  const targetType = paymentType === 'Tahsilat' ? 'Alacak' : 'Borç'
+  const cleanEntity = entityName.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ')
+
+  const matching = items
+    .filter(
+      (d) =>
+        d.type === targetType &&
+        d.status === 'Açık' &&
+        Number(d.remaining || 0) > 0 &&
+        (d.person_or_entity || '').trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ') === cleanEntity
+    )
+    .sort((a, b) => {
+      const cCmp = (a.created_at || '').localeCompare(b.created_at || '')
+      if (cCmp !== 0) return cCmp
+      return a.id.localeCompare(b.id)
+    })
+
+  let left = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100)
+  const allocations: FifoPreviewAllocation[] = []
+  let totalAllocated = 0
+
+  for (const d of matching) {
+    if (left <= 0) break
+    const rem = Math.round(Number(d.remaining || 0) * 100) / 100
+    const applied = Math.min(left, rem)
+    const afterRemaining = Math.round(Math.max(0, rem - applied) * 100) / 100
+
+    allocations.push({
+      debtId: d.id,
+      description: d.description || null,
+      createdAt: d.created_at,
+      beforeRemaining: rem,
+      appliedAmount: applied,
+      afterRemaining,
+      willClose: afterRemaining <= 0,
+    })
+
+    left = Math.round((left - applied) * 100) / 100
+    totalAllocated = Math.round((totalAllocated + applied) * 100) / 100
+  }
+
+  return {
+    allocations,
+    totalAllocated,
+    unappliedOverflow: left,
+  }
+}

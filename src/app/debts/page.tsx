@@ -40,6 +40,8 @@ import {
   parseAmount,
   normalizeDate,
   parsePastedSchedule,
+  groupDebtsByEntity,
+  previewFifoAllocation,
   type InstallmentDraft,
 } from '@/lib/debt-utils'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
@@ -55,7 +57,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { ViewToggle } from '@/components/ui/view-toggle'
 import { useToast } from '@/lib/toast-context'
-import type { Debt, DebtInstallment } from '@/types/database'
+import type { Account, Debt, DebtInstallment } from '@/types/database'
 
 function DebtsContent() {
   const { toast } = useToast()
@@ -63,12 +65,13 @@ function DebtsContent() {
 
   const [debts, setDebts] = useState<Debt[]>([])
   const [installments, setInstallments] = useState<DebtInstallment[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [togglingInstallmentId, setTogglingInstallmentId] = useState<string | null>(null)
 
-  // View mode: Cards vs Table
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid')
+  // View mode: Grouped vs Cards vs Table
+  const [viewMode, setViewMode] = useState<'grouped' | 'grid' | 'table'>('grouped')
 
   // Accordion state: set of expanded debt IDs (in cards and table)
   const [expandedDebtIds, setExpandedDebtIds] = useState<Set<string>>(new Set())
@@ -90,6 +93,15 @@ function DebtsContent() {
   const [isDeductModalOpen, setIsDeductModalOpen] = useState(false)
   const [selectedDebt, setSelectedDebt] = useState<Debt | null>(null)
   const [deductAmount, setDeductAmount] = useState('')
+
+  // Bulk FIFO Entity Payment Modal
+  const [isBulkFifoOpen, setIsBulkFifoOpen] = useState(false)
+  const [bulkFifoEntity, setBulkFifoEntity] = useState('')
+  const [bulkFifoType, setBulkFifoType] = useState<'Tahsilat' | 'Borç Ödemesi'>('Tahsilat')
+  const [bulkFifoAmount, setBulkFifoAmount] = useState('')
+  const [bulkFifoAccountId, setBulkFifoAccountId] = useState('')
+  const [bulkFifoDate, setBulkFifoDate] = useState(formatLocalDateInput())
+  const [bulkFifoNote, setBulkFifoNote] = useState('')
 
   // Dedicated "Yeni Alışveriş / Taksit Ekle" Modal state
   const [isAddShoppingModalOpen, setIsAddShoppingModalOpen] = useState(false)
@@ -143,9 +155,14 @@ function DebtsContent() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const [{ data: dData, error: dErr }, { data: iData, error: iErr }] = await Promise.all([
+      const [
+        { data: dData, error: dErr },
+        { data: iData, error: iErr },
+        { data: aData },
+      ] = await Promise.all([
         supabase.from('debts').select('*').order('created_at', { ascending: false }),
         supabase.from('debt_installments').select('*').order('installment_no', { ascending: true }),
+        supabase.from('accounts').select('*').order('name', { ascending: true }),
       ])
 
       if (dErr) throw dErr
@@ -153,6 +170,7 @@ function DebtsContent() {
 
       if (dData) setDebts(dData)
       if (iData) setInstallments(iData)
+      if (aData) setAccounts(aData)
     } catch (err: any) {
       console.error('Veri yüklenemedi:', err)
       toast.error('Veriler yüklenirken bir hata oluştu.')
@@ -317,6 +335,63 @@ function DebtsContent() {
     setSelectedDebt(debt)
     setDeductAmount(debt.remaining > 0 ? debt.remaining.toString() : '')
     setIsDeductModalOpen(true)
+  }
+
+  const handleOpenBulkFifo = (
+    entityName: string,
+    type: 'Tahsilat' | 'Borç Ödemesi',
+    suggestedAmount: number
+  ) => {
+    setBulkFifoEntity(entityName)
+    setBulkFifoType(type)
+    setBulkFifoAmount(suggestedAmount > 0 ? suggestedAmount.toString() : '')
+    setBulkFifoAccountId('')
+    setBulkFifoDate(formatLocalDateInput())
+    setBulkFifoNote('')
+    setIsBulkFifoOpen(true)
+  }
+
+  const handleProcessBulkFifo = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!bulkFifoEntity) return
+    setSubmitting(true)
+    try {
+      const amt = parseAmount(bulkFifoAmount)
+      if (isNaN(amt) || amt <= 0) throw new Error('Geçerli bir tutar giriniz.')
+
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum açılmamış')
+
+      const defaultDesc = `${bulkFifoEntity} toplu ${bulkFifoType.toLocaleLowerCase('tr-TR')}`
+      const { data: rpcRes, error } = await supabase.rpc('fn_record_entity_fifo_payment_atomic', {
+        p_user_id: user.id,
+        p_person_or_entity: bulkFifoEntity,
+        p_type: bulkFifoType,
+        p_amount: amt,
+        p_date: bulkFifoDate || formatLocalDateInput(),
+        p_description: bulkFifoNote.trim() || defaultDesc,
+        p_account_id: bulkFifoAccountId || null,
+      })
+
+      if (error) throw error
+      const payload = (rpcRes || {}) as { success?: boolean; error?: string; applied_count?: number; applied_total?: number }
+      if (!payload.success) {
+        throw new Error(payload.error || 'Toplu ödeme işlenemedi.')
+      }
+
+      setIsBulkFifoOpen(false)
+      toast.success(
+        `${bulkFifoEntity} için ${formatCurrency(Number(payload.applied_total || amt))} (${payload.applied_count || 1} kayıt) FIFO olarak işlendi!`
+      )
+      await loadData()
+    } catch (err: any) {
+      toast.error(err.message || 'Toplu ödeme işlenemedi')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   // Process flat payment deduction (strictly operates on debt record)
@@ -954,8 +1029,9 @@ function DebtsContent() {
           <div className="flex items-center gap-2">
             <ViewToggle
               value={viewMode}
-              onChange={(val) => setViewMode(val as 'grid' | 'table')}
+              onChange={(val) => setViewMode(val as 'grouped' | 'grid' | 'table')}
               options={[
+                { value: 'grouped', label: 'Kurum Bazlı', icon: Building2 },
                 { value: 'grid', label: 'Kartlar', icon: LayoutGrid },
                 { value: 'table', label: 'Tablo', icon: TableIcon },
               ]}
@@ -1139,6 +1215,194 @@ function DebtsContent() {
           )}
         </div>
       </div>
+
+      {/* VIEW MODE 0: ENTITY-GROUPED NET POSITION + FIFO */}
+      {viewMode === 'grouped' && (() => {
+        const entityGroups = groupDebtsByEntity(filteredDebts)
+        return (
+          <div className="space-y-4">
+            {entityGroups.length === 0 ? (
+              <Card className="p-12 text-center text-muted-foreground text-xs border-dashed">
+                Filtreye uygun borç veya alacak kaydı bulunamadı.
+              </Card>
+            ) : (
+              entityGroups.map((group) => {
+                const isNetPositive = group.netPosition > 0.01
+                const isNetNegative = group.netPosition < -0.01
+
+                return (
+                  <Card
+                    key={group.entityKey}
+                    className="border border-border rounded-2xl shadow-sm overflow-hidden bg-card"
+                  >
+                    <CardHeader className="p-4 pb-3 border-b border-border/60 bg-muted/20">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={cn(
+                              'p-2.5 rounded-xl shrink-0',
+                              isNetPositive
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : isNetNegative
+                                  ? 'bg-rose-500/15 text-rose-400'
+                                  : 'bg-muted text-muted-foreground'
+                            )}
+                          >
+                            <Building2 className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <CardTitle className="text-base font-bold text-foreground">
+                                {group.entityName}
+                              </CardTitle>
+                              <Badge
+                                variant={isNetPositive ? 'success' : isNetNegative ? 'destructive' : 'secondary'}
+                                className="text-[11px] font-mono"
+                              >
+                                {isNetPositive
+                                  ? `Net Alacak: ${formatCurrency(group.netPosition)}`
+                                  : isNetNegative
+                                    ? `Net Borç: ${formatCurrency(Math.abs(group.netPosition))}`
+                                    : 'Hesap Kapalı'}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1 font-mono flex-wrap">
+                              {group.totalReceivableRemaining > 0 && (
+                                <span className="text-emerald-400">
+                                  Alacak: {formatCurrency(group.totalReceivableRemaining)} ({group.openReceivableCount} açık)
+                                </span>
+                              )}
+                              {group.totalDebtRemaining > 0 && (
+                                <span className="text-rose-400">
+                                  Borç: {formatCurrency(group.totalDebtRemaining)} ({group.openDebtCount} açık)
+                                </span>
+                              )}
+                              <span>Toplam {group.debts.length} kayıt</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {group.totalReceivableRemaining > 0 && (
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                handleOpenBulkFifo(
+                                  group.entityName,
+                                  'Tahsilat',
+                                  group.totalReceivableRemaining
+                                )
+                              }
+                              className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              <ArrowDownLeft className="h-3.5 w-3.5" />
+                              Toplu Tahsilat (FIFO)
+                            </Button>
+                          )}
+                          {group.totalDebtRemaining > 0 && (
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                handleOpenBulkFifo(
+                                  group.entityName,
+                                  'Borç Ödemesi',
+                                  group.totalDebtRemaining
+                                )
+                              }
+                              className="h-8 text-xs gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
+                            >
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                              Toplu Ödeme (FIFO)
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="p-0 divide-y divide-border/50">
+                      {group.debts.map((item) => {
+                        const rem = Number(item.remaining || 0)
+                        const isClosed = rem <= 0
+                        const isDebt = item.type === 'Borç'
+                        const itemInstallments = installmentsByDebtId[item.id] || []
+                        const summary = summariesByDebtId[item.id]
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={cn(
+                              'px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs',
+                              isClosed ? 'opacity-60' : 'hover:bg-muted/20'
+                            )}
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <Badge variant={isDebt ? 'destructive' : 'success'} className="text-[10px] px-1.5 py-0">
+                                  {item.type}
+                                </Badge>
+                                <span className="font-medium text-foreground truncate">
+                                  {item.description || item.category}
+                                </span>
+                                {itemInstallments.length > 0 && summary && (
+                                  <span className="text-[11px] font-mono text-primary">
+                                    ({summary.paidCount}/{summary.totalCount} taksit)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground font-mono">
+                                Toplam: {formatCurrency(item.principal)} • İşlenen: {formatCurrency(item.past_payments)}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                              <span
+                                className={cn(
+                                  'font-mono font-bold text-sm mr-1',
+                                  rem > 0 ? (isDebt ? 'text-rose-400' : 'text-emerald-400') : 'text-muted-foreground'
+                                )}
+                              >
+                                {rem > 0 ? formatCurrency(rem) : 'Kapandı'}
+                              </span>
+                              {!isClosed && itemInstallments.length === 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleOpenDeduct(item)}
+                                  className="h-7 text-[11px] px-2"
+                                >
+                                  {isDebt ? 'Ödeme Düş' : 'Tahsilat Al'}
+                                </Button>
+                              )}
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => handleOpenEdit(item)}
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                title="Düzenle"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => setDeleteTargetDebt(item)}
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                title="Sil"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </CardContent>
+                  </Card>
+                )
+              })
+            )}
+          </div>
+        )
+      })()}
 
       {/* VIEW MODE 1: MODERN ACCOUNT CARDS (GRID) */}
       {viewMode === 'grid' && (
@@ -2051,6 +2315,143 @@ function DebtsContent() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* BULK FIFO ENTITY PAYMENT MODAL */}
+      <Modal
+        isOpen={isBulkFifoOpen}
+        onClose={() => setIsBulkFifoOpen(false)}
+        title={`${bulkFifoEntity} — ${bulkFifoType} (FIFO)`}
+        description="Girilen tutar en eski açık kayıttan başlanarak sıralı düşülür ve tek seferde kaydedilir."
+      >
+        {(() => {
+          const parsedAmt = parseAmount(bulkFifoAmount)
+          const preview = previewFifoAllocation(
+            debts,
+            bulkFifoEntity,
+            bulkFifoType,
+            isNaN(parsedAmt) ? 0 : parsedAmt
+          )
+
+          return (
+            <form onSubmit={handleProcessBulkFifo} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="fifo-amount" className="text-xs font-semibold text-foreground">
+                    Toplam {bulkFifoType} Tutarı (TL)
+                  </label>
+                  <Input
+                    id="fifo-amount"
+                    type="text"
+                    required
+                    value={bulkFifoAmount}
+                    onChange={(e) => setBulkFifoAmount(e.target.value)}
+                    className="font-mono font-bold text-base"
+                    placeholder="0.00"
+                    autoFocus
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="fifo-date" className="text-xs font-semibold text-foreground">
+                    İşlem Tarihi
+                  </label>
+                  <Input
+                    id="fifo-date"
+                    type="date"
+                    required
+                    value={bulkFifoDate}
+                    onChange={(e) => setBulkFifoDate(e.target.value)}
+                    className="text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="fifo-account" className="text-xs font-semibold text-foreground">
+                    İlgili Banka / Kasa Hesabı (Opsiyonel)
+                  </label>
+                  <Select
+                    id="fifo-account"
+                    value={bulkFifoAccountId}
+                    onChange={(e) => setBulkFifoAccountId(e.target.value)}
+                    className="text-xs"
+                  >
+                    <option value="">Hesapsız / Sadece Bakiyeden Düş</option>
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({formatCurrency(acc.balance)})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="fifo-note" className="text-xs font-semibold text-foreground">
+                    Açıklama
+                  </label>
+                  <Input
+                    id="fifo-note"
+                    type="text"
+                    value={bulkFifoNote}
+                    onChange={(e) => setBulkFifoNote(e.target.value)}
+                    placeholder={`${bulkFifoEntity} ${bulkFifoType.toLocaleLowerCase('tr-TR')}`}
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/25 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span>FIFO Dağıtım Önizlemesi</span>
+                  <span className="font-mono text-primary">
+                    Dağıtılacak: {formatCurrency(preview.totalAllocated)}
+                  </span>
+                </div>
+                {preview.allocations.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Dağıtılacak tutar girin; en eski kayıttan itibaren paylaşım burada görünür.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {preview.allocations.map((alloc, i) => (
+                      <div
+                        key={alloc.debtId}
+                        className="flex items-center justify-between text-[11px] bg-card px-2.5 py-1.5 rounded-lg border border-border/60 font-mono"
+                      >
+                        <div className="truncate font-sans pr-2">
+                          <span className="font-semibold">{i + 1}.</span>{' '}
+                          {alloc.description || 'Açık Kayıt'}
+                        </div>
+                        <div className="shrink-0">
+                          <span className="text-emerald-400 font-bold">
+                            -{formatCurrency(alloc.appliedAmount)}
+                          </span>{' '}
+                          <span className="text-muted-foreground">
+                            → {alloc.willClose ? 'Kapandı' : formatCurrency(alloc.afterRemaining)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {preview.unappliedOverflow > 0 && (
+                  <p className="text-[11px] text-amber-400 font-medium">
+                    Uyarı: Açık toplam bakiyeyi aşan {formatCurrency(preview.unappliedOverflow)} tutar işlenmeyecektir.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                <Button type="button" variant="outline" onClick={() => setIsBulkFifoOpen(false)}>
+                  İptal
+                </Button>
+                <Button type="submit" disabled={submitting || preview.allocations.length === 0}>
+                  {submitting ? 'Kaydediliyor...' : 'FIFO Olarak Kaydet'}
+                </Button>
+              </div>
+            </form>
+          )
+        })()}
       </Modal>
 
       {/* UNIFIED FULL ADD / EDIT MODAL */}

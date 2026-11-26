@@ -114,6 +114,7 @@ export type AllowedAtomicRpcName =
   | 'fn_record_income_atomic'
   | 'fn_record_payment_atomic'
   | 'fn_record_transfer_atomic'
+  | 'fn_record_entity_fifo_payment_atomic'
 
 export async function invokeAtomicRpc(
   ctx: McpAuthContext,
@@ -189,6 +190,17 @@ export async function invokeAtomicRpc(
         p_description: String(args.description),
         p_source_account_id: String(args.source_account_id),
         p_target_account_id: String(args.target_account_id),
+      })
+      break
+    case 'fn_record_entity_fifo_payment_atomic':
+      rpcResult = await ctx.supabase.rpc('fn_record_entity_fifo_payment_atomic', {
+        p_user_id: ctx.userId,
+        p_date: String(args.date),
+        p_amount: Number(args.amount),
+        p_description: String(args.description),
+        p_type: args.type as 'Borç Ödemesi' | 'Tahsilat',
+        p_person_or_entity: String(args.person_or_entity),
+        p_account_id: (args.account_id as string | null) ?? null,
       })
       break
   }
