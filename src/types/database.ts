@@ -95,6 +95,8 @@ export interface Database {
           slug: string
           name: string
           description: string | null
+          summary?: string | null
+          next_action?: string | null
           status: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url: string | null
@@ -108,6 +110,8 @@ export interface Database {
           slug: string
           name: string
           description?: string | null
+          summary?: string | null
+          next_action?: string | null
           status?: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type?: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url?: string | null
@@ -121,6 +125,8 @@ export interface Database {
           slug?: string
           name?: string
           description?: string | null
+          summary?: string | null
+          next_action?: string | null
           status?: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type?: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url?: string | null
@@ -339,6 +345,8 @@ export interface Database {
           currency: string
           period: string
           end_date: string | null
+          renewal_day?: number | null
+          payment_card_id?: string | null
           decision: 'Devam' | 'İptal Et' | 'Kararsız'
           payment_method: string | null
           status: 'Aktif' | 'İptal' | 'Donduruldu'
@@ -356,6 +364,8 @@ export interface Database {
           currency?: string
           period?: string
           end_date?: string | null
+          renewal_day?: number | null
+          payment_card_id?: string | null
           decision?: 'Devam' | 'İptal Et' | 'Kararsız'
           payment_method?: string | null
           status?: 'Aktif' | 'İptal' | 'Donduruldu'
@@ -373,6 +383,8 @@ export interface Database {
           currency?: string
           period?: string
           end_date?: string | null
+          renewal_day?: number | null
+          payment_card_id?: string | null
           decision?: 'Devam' | 'İptal Et' | 'Kararsız'
           payment_method?: string | null
           status?: 'Aktif' | 'İptal' | 'Donduruldu'
@@ -1279,6 +1291,18 @@ export interface Database {
           p_type: 'Kart Ödemesi' | 'Borç Ödemesi' | 'Tahsilat'
           p_account_id: string | null
           p_target_id: string
+        }
+        Returns: Json
+      }
+      fn_record_entity_fifo_payment_atomic: {
+        Args: {
+          p_user_id: string
+          p_person_or_entity: string
+          p_type: 'Tahsilat' | 'Borç Ödemesi'
+          p_amount: number
+          p_date: string
+          p_description?: string | null
+          p_account_id?: string | null
         }
         Returns: Json
       }
