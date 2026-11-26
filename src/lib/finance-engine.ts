@@ -986,5 +986,294 @@ export function calculateAccountsYieldSummary(
   }
 }
 
+export interface CashflowRadarEvent {
+  id: string
+  date: string
+  direction: 'inflow' | 'outflow'
+  source: 'credit_card' | 'debt_installment' | 'subscription' | 'income'
+  label: string
+  amount: number
+  urgent: boolean
+}
+
+export interface CashflowRadarResult {
+  windowStart: string
+  windowEnd: string
+  events: CashflowRadarEvent[]
+  totalInflow: number
+  totalOutflow: number
+  netCashflow: number
+}
+
+function resolveReferenceYmd(referenceDate?: string | Date): string {
+  if (typeof referenceDate === 'string' && parseYMDParts(referenceDate)) {
+    return referenceDate.trim().slice(0, 10)
+  }
+  if (referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())) {
+    return formatDateToYMD(referenceDate)
+  }
+  return formatDateToYMD(new Date())
+}
+
+function getNextMonthlyOccurrenceYmd(dayOfMonth: number, windowStartYmd: string, windowEndYmd: string): string | null {
+  if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return null
+  const startParts = parseYMDParts(windowStartYmd)
+  if (!startParts) return null
+  const [startYear, startMonthIndex] = startParts
+
+  for (let offset = 0; offset <= 1; offset++) {
+    const rawMonth = startMonthIndex + offset
+    const year = startYear + Math.floor(rawMonth / 12)
+    const monthIndex = ((rawMonth % 12) + 12) % 12
+    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+    const clampedDay = Math.min(dayOfMonth, daysInMonth)
+    const candidate = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
+    if (candidate >= windowStartYmd && candidate <= windowEndYmd) {
+      return candidate
+    }
+  }
+  return null
+}
+
+/**
+ * 30 günlük yaklaşan nakit akışı radarı:
+ * Kredi kartı son ödeme tarihleri, vadesi gelen borç/alacak taksitleri,
+ * yenileme günü (renewal_day) tanımlı abonelikler ve ödeme günü (payday/payment_day) tanımlı aktif gelirleri birleştirir.
+ */
+export function calculate30DayCashflowRadar(params: {
+  cards?: Array<{
+    id: string
+    bank?: string | null
+    card_name?: string | null
+    current_debt?: number | null
+    statement_debt?: number | null
+    due_date?: string | null
+  }>
+  installments?: Array<{
+    id: string
+    debt_id: string
+    installment_no?: number
+    due_date?: string | null
+    amount?: number | null
+    status?: string | null
+  }>
+  debts?: Array<{
+    id: string
+    type: 'Borç' | 'Alacak' | string
+    person_or_entity?: string | null
+    status?: string | null
+  }>
+  subscriptions?: Array<{
+    id: string
+    service: string
+    amount?: number | null
+    currency?: string | null
+    period?: string | null
+    status?: string | null
+    decision?: string | null
+    renewal_day?: number | null
+  }>
+  incomes?: Array<{
+    id: string
+    title?: string | null
+    source?: string | null
+    amount?: number | null
+    currency?: string | null
+    status?: string | null
+    payday?: number | null
+    payment_day?: number | null
+  }>
+  marketRates?: Record<string, number>
+  referenceDate?: string | Date
+}): CashflowRadarResult {
+  const windowStart = resolveReferenceYmd(params.referenceDate)
+  const startMs = new Date(`${windowStart}T12:00:00Z`).getTime()
+  const windowEnd = new Date(startMs + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const overdueFloor = new Date(startMs - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const rates = params.marketRates || {}
+
+  const events: CashflowRadarEvent[] = []
+  const debtMap = new Map((params.debts || []).map((d) => [d.id, d]))
+
+  for (const card of params.cards || []) {
+    const due = card.due_date ? card.due_date.slice(0, 10) : ''
+    if (!due || due < overdueFloor || due > windowEnd) continue
+    const stmt = round2(Number(card.statement_debt || 0))
+    const curr = round2(Number(card.current_debt || 0))
+    const amount = stmt > 0 ? stmt : curr
+    if (amount <= 0) continue
+
+    const daysDiff = calculateDayDifference(windowStart, due)
+    events.push({
+      id: `card-${card.id}`,
+      date: due,
+      direction: 'outflow',
+      source: 'credit_card',
+      label: `${card.bank || ''} ${card.card_name || 'Kredi Kartı'}`.trim(),
+      amount,
+      urgent: daysDiff <= 5,
+    })
+  }
+
+  for (const inst of params.installments || []) {
+    if (inst.status && inst.status !== 'Bekliyor') continue
+    const due = inst.due_date ? inst.due_date.slice(0, 10) : ''
+    if (!due || due < overdueFloor || due > windowEnd) continue
+    const amt = round2(Number(inst.amount || 0))
+    if (amt <= 0) continue
+
+    const parent = debtMap.get(inst.debt_id)
+    if (parent?.status === 'Kapatıldı') continue
+    const isReceivable = parent?.type === 'Alacak'
+    const daysDiff = calculateDayDifference(windowStart, due)
+
+    events.push({
+      id: `inst-${inst.id}`,
+      date: due,
+      direction: isReceivable ? 'inflow' : 'outflow',
+      source: 'debt_installment',
+      label: `${parent?.person_or_entity || 'Taksit'} (#${inst.installment_no || 1})`,
+      amount: amt,
+      urgent: !isReceivable && daysDiff <= 5,
+    })
+  }
+
+  for (const sub of params.subscriptions || []) {
+    if (sub.status !== 'Aktif' || sub.decision === 'İptal Et') continue
+    if (normalizeSubscriptionPeriod(sub.period) === 'Tek Seferlik') continue
+    if (!sub.renewal_day) continue
+
+    const due = getNextMonthlyOccurrenceYmd(sub.renewal_day, windowStart, windowEnd)
+    if (!due) continue
+
+    const cur = (sub.currency || 'TRY').toUpperCase()
+    const rate = cur !== 'TRY' && (rates[cur] || 0) > 0 ? rates[cur] : 1
+    const amt = round2(safeParseAmount(sub.amount) * rate)
+    if (amt <= 0) continue
+
+    const daysDiff = calculateDayDifference(windowStart, due)
+    events.push({
+      id: `sub-${sub.id}`,
+      date: due,
+      direction: 'outflow',
+      source: 'subscription',
+      label: `${sub.service} (Abonelik)`,
+      amount: amt,
+      urgent: daysDiff <= 3,
+    })
+  }
+
+  for (const inc of params.incomes || []) {
+    if (inc.status && inc.status !== 'Aktif') continue
+    const payday = inc.payday ?? inc.payment_day
+    if (!payday) continue
+
+    const payDate = getNextMonthlyOccurrenceYmd(payday, windowStart, windowEnd)
+    if (!payDate) continue
+
+    const cur = (inc.currency || 'TRY').toUpperCase()
+    const rate = cur !== 'TRY' && (rates[cur] || 0) > 0 ? rates[cur] : 1
+    const amt = round2(safeParseAmount(inc.amount) * rate)
+    if (amt <= 0) continue
+
+    events.push({
+      id: `inc-${inc.id}`,
+      date: payDate,
+      direction: 'inflow',
+      source: 'income',
+      label: `${inc.title || inc.source || 'Gelir'} (Gelir)`,
+      amount: amt,
+      urgent: false,
+    })
+  }
+
+  events.sort((a, b) => a.date.localeCompare(b.date) || (a.direction === 'outflow' ? -1 : 1))
+
+  const totalInflow = round2(events.filter((e) => e.direction === 'inflow').reduce((s, e) => s + e.amount, 0))
+  const totalOutflow = round2(events.filter((e) => e.direction === 'outflow').reduce((s, e) => s + e.amount, 0))
+
+  return {
+    windowStart,
+    windowEnd,
+    events,
+    totalInflow,
+    totalOutflow,
+    netCashflow: round2(totalInflow - totalOutflow),
+  }
+}
+
+export interface StaleCardStatementAlert {
+  cardId: string
+  bank: string
+  cardName: string
+  currentDebt: number
+  lastTransactionDate: string | null
+  daysSinceLastActivity: number | null
+}
+
+/**
+ * 30+ gündür yeni hareket / ekstre kaydı işlenmemiş aktif kredi kartlarını tespit eder.
+ */
+export function detectStaleCardStatements(
+  cards: Array<{
+    id: string
+    bank?: string | null
+    card_name?: string | null
+    current_debt?: number | null
+  }> = [],
+  transactions: Array<{
+    card_id?: string | null
+    date?: string | null
+  }> = [],
+  referenceDate?: string | Date,
+  staleThresholdDays = 30
+): StaleCardStatementAlert[] {
+  const today = resolveReferenceYmd(referenceDate)
+  const latestDateByCard = new Map<string, string>()
+
+  for (const tx of transactions || []) {
+    if (!tx.card_id || !tx.date) continue
+    const ymd = tx.date.slice(0, 10)
+    const prev = latestDateByCard.get(tx.card_id)
+    if (!prev || ymd > prev) {
+      latestDateByCard.set(tx.card_id, ymd)
+    }
+  }
+
+  const alerts: StaleCardStatementAlert[] = []
+  for (const card of cards || []) {
+    const debt = round2(Number(card.current_debt || 0))
+    const lastTx = latestDateByCard.get(card.id) || null
+
+    if (!lastTx) {
+      if (debt > 0) {
+        alerts.push({
+          cardId: card.id,
+          bank: card.bank || '',
+          cardName: card.card_name || 'Kredi Kartı',
+          currentDebt: debt,
+          lastTransactionDate: null,
+          daysSinceLastActivity: null,
+        })
+      }
+      continue
+    }
+
+    const diff = calculateDayDifference(lastTx, today)
+    if (diff >= staleThresholdDays) {
+      alerts.push({
+        cardId: card.id,
+        bank: card.bank || '',
+        cardName: card.card_name || 'Kredi Kartı',
+        currentDebt: debt,
+        lastTransactionDate: lastTx,
+        daysSinceLastActivity: diff,
+      })
+    }
+  }
+
+  return alerts
+}
+
 
 

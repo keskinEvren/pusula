@@ -21,6 +21,7 @@ import {
   ArrowDownLeft,
   Banknote,
   Moon,
+  CalendarClock,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/layout/page-header'
@@ -41,6 +42,8 @@ import {
   calculateSubscriptionEquivalent,
   calculateSpendingBreakdown,
   calculateMonthlyBudgetBalance,
+  calculate30DayCashflowRadar,
+  detectStaleCardStatements,
   round2,
 } from '@/lib/finance-engine'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
@@ -70,6 +73,7 @@ export default function DashboardPage() {
   const [projects, setProjects] = useState<Project[]>([])
   const [investments, setInvestments] = useState<Investment[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
+  const [cardTxActivity, setCardTxActivity] = useState<Array<{ card_id: string | null; date: string | null }>>([])
   const [marketRates, setMarketRates] = useState<Record<string, number>>({ USD: 35.0, EUR: 38.0 })
   const [loading, setLoading] = useState(true)
 
@@ -94,6 +98,7 @@ export default function DashboardPage() {
           invsRes,
           incsRes,
           instsRes,
+          cardTxRes,
         ] = await Promise.all([
           supabase.from('accounts').select('*'),
           supabase.from('credit_cards').select('*'),
@@ -104,6 +109,12 @@ export default function DashboardPage() {
           supabase.from('investments').select('*'),
           supabase.from('incomes').select('*'),
           supabase.from('debt_installments').select('*').eq('status', 'Bekliyor'),
+          supabase
+            .from('transactions')
+            .select('card_id, date')
+            .not('card_id', 'is', null)
+            .order('date', { ascending: false })
+            .limit(250),
         ])
 
         if (accs) setAccounts(accs)
@@ -115,6 +126,7 @@ export default function DashboardPage() {
         if (instsRes?.data) setDebtInstallments(instsRes.data)
         if (invsRes?.data) setInvestments(invsRes.data)
         if (incsRes?.data) setIncomes(incsRes.data)
+        if (cardTxRes?.data) setCardTxActivity(cardTxRes.data)
       } catch (err) {
         console.error('Error loading dashboard:', err)
       } finally {
@@ -284,6 +296,24 @@ export default function DashboardPage() {
         currentVariableLoad
       ),
     [incomeMetrics.totalMonthlyIncome, totalFixedCommitments, currentVariableLoad]
+  )
+
+  const cashflowRadar = useMemo(
+    () =>
+      calculate30DayCashflowRadar({
+        cards,
+        installments: debtInstallments,
+        debts,
+        subscriptions: activeSubs,
+        incomes,
+        marketRates,
+      }),
+    [cards, debtInstallments, debts, activeSubs, incomes, marketRates]
+  )
+
+  const staleCardAlerts = useMemo(
+    () => detectStaleCardStatements(cards, cardTxActivity),
+    [cards, cardTxActivity]
   )
 
   // 7. Capacity rule (Active planning + dev >= 2)
@@ -673,6 +703,105 @@ export default function DashboardPage() {
                 </div>
               )}
             </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Stale Credit Card Statement Nudge */}
+      {staleCardAlerts.length > 0 && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-foreground">
+                Güncel Ekstre Eksikliği ({staleCardAlerts.length} kart)
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {staleCardAlerts
+                  .slice(0, 3)
+                  .map((a) =>
+                    a.daysSinceLastActivity !== null
+                      ? `${a.bank} ${a.cardName} (${a.daysSinceLastActivity} gündür hareket yok)`
+                      : `${a.bank} ${a.cardName} (ekstre yüklenmemiş)`
+                  )
+                  .join(' • ')}
+              </p>
+            </div>
+          </div>
+          <Link href="/import" className="shrink-0">
+            <Button size="sm" variant="outline" className="text-xs h-8 gap-1.5 border-amber-500/40 hover:bg-amber-500/15">
+              <Receipt className="h-3.5 w-3.5" />
+              Ekstre İçe Aktar
+            </Button>
+          </Link>
+        </div>
+      )}
+
+      {/* 30-Day Cashflow Radar */}
+      <Card className="border-border bg-card shadow-sm">
+        <CardHeader className="pb-3 border-b border-border/60">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <CalendarClock className="h-4 w-4 text-primary" />
+                <span>30 Günlük Nakit Akışı Radarı</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Önümüzdeki 30 gün içindeki beklenen gelirler, kart son ödemeleri, taksitler ve yenileme günü tanımlı abonelikler
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
+              <Badge variant="success" className="font-mono">
+                Giriş: +{formatCurrency(cashflowRadar.totalInflow)}
+              </Badge>
+              <Badge variant="destructive" className="font-mono">
+                Çıkış: -{formatCurrency(cashflowRadar.totalOutflow)}
+              </Badge>
+              <Badge
+                variant={cashflowRadar.netCashflow >= 0 ? 'secondary' : 'destructive'}
+                className="font-mono"
+              >
+                Net: {cashflowRadar.netCashflow >= 0 ? '+' : ''}
+                {formatCurrency(cashflowRadar.netCashflow)}
+              </Badge>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-3">
+          {cashflowRadar.events.length === 0 ? (
+            <div className="py-4 text-center text-xs text-muted-foreground">
+              Önümüzdeki 30 gün için planlı ödeme veya tahsilat kaydı görünmüyor. Aboneliklere yenileme günü ekleyerek radarı zenginleştirebilirsiniz.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {cashflowRadar.events.slice(0, 9).map((ev) => (
+                <div
+                  key={ev.id}
+                  className={cn(
+                    'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs',
+                    ev.urgent
+                      ? 'border-rose-500/40 bg-rose-500/5'
+                      : 'border-border/60 bg-muted/20'
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-foreground truncate">{ev.label}</div>
+                    <div className="text-[11px] font-mono text-muted-foreground">
+                      {formatDate(ev.date)}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      'font-mono font-bold shrink-0',
+                      ev.direction === 'inflow' ? 'text-emerald-400' : 'text-rose-400'
+                    )}
+                  >
+                    {ev.direction === 'inflow' ? '+' : '-'}
+                    {formatCurrency(ev.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>

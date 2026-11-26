@@ -16,6 +16,8 @@ import {
   calculateMonthlyBudgetBalance,
   calculateAccountYield,
   calculateAccountsYieldSummary,
+  calculate30DayCashflowRadar,
+  detectStaleCardStatements,
 } from '@/lib/finance-engine'
 
 vi.mock('@/lib/supabase/client')
@@ -882,6 +884,67 @@ describe('finance-engine', () => {
       const resFull = calculateAccountYield(fullTaxAcc, '2026-11-06')
       expect(resFull.dailyGrossYield).toBe(10)
       expect(resFull.dailyNetYield).toBe(0)
+    })
+  })
+
+  describe('calculate30DayCashflowRadar & detectStaleCardStatements', () => {
+    it('30 günlük radar kart borcu, taksit, yenileme günü ve gelirleri cronolojik olarak toplar', () => {
+      const radar = calculate30DayCashflowRadar({
+        referenceDate: '2026-11-10',
+        cards: [
+          {
+            id: 'c1',
+            bank: 'Enpara',
+            card_name: 'Kredi Kartı',
+            statement_debt: 4200,
+            current_debt: 5000,
+            due_date: '2026-11-14',
+          },
+        ],
+        debts: [
+          { id: 'd-rec', type: 'Alacak', person_or_entity: 'Hızır Global', status: 'Açık' },
+          { id: 'd-pay', type: 'Borç', person_or_entity: 'Gencallar', status: 'Açık' },
+        ],
+        installments: [
+          { id: 'i1', debt_id: 'd-rec', installment_no: 1, due_date: '2026-11-20', amount: 10000, status: 'Bekliyor' },
+          { id: 'i2', debt_id: 'd-pay', installment_no: 2, due_date: '2026-11-25', amount: 1500, status: 'Bekliyor' },
+          { id: 'i-far', debt_id: 'd-pay', installment_no: 3, due_date: '2026-12-25', amount: 1500, status: 'Bekliyor' },
+        ],
+        subscriptions: [
+          { id: 's1', service: 'Cursor', amount: 20, currency: 'USD', period: 'Aylık', status: 'Aktif', decision: 'Devam', renewal_day: 28 },
+        ],
+        incomes: [
+          { id: 'inc1', source: 'Danışmanlık', amount: 25000, currency: 'TRY', status: 'Aktif', payment_day: 5 },
+        ],
+        marketRates: { USD: 35 },
+      })
+
+      expect(radar.totalInflow).toBe(35000)
+      expect(radar.totalOutflow).toBe(6400)
+      expect(radar.netCashflow).toBe(28600)
+      expect(radar.events.map((e) => e.id)).toEqual(['card-c1', 'inst-i1', 'inst-i2', 'sub-s1', 'inc-inc1'])
+      expect(radar.events[0].urgent).toBe(true)
+    })
+
+    it('detectStaleCardStatements 30 günden eski ekstre hareketi olan kartları tespit eder', () => {
+      const alerts = detectStaleCardStatements(
+        [
+          { id: 'c-stale', bank: 'Garanti', card_name: 'Bonus', current_debt: 3000 },
+          { id: 'c-fresh', bank: 'Enpara', card_name: 'Card', current_debt: 1200 },
+          { id: 'c-never', bank: 'Akbank', card_name: 'Axess', current_debt: 500 },
+          { id: 'c-zero-unused', bank: 'İş', card_name: 'Maximum', current_debt: 0 },
+        ],
+        [
+          { card_id: 'c-stale', date: '2026-10-01' },
+          { card_id: 'c-fresh', date: '2026-11-18' },
+        ],
+        '2026-11-26',
+        30
+      )
+
+      expect(alerts.map((a) => a.cardId)).toEqual(['c-stale', 'c-never'])
+      expect(alerts[0].daysSinceLastActivity).toBe(56)
+      expect(alerts[1].lastTransactionDate).toBeNull()
     })
   })
 })

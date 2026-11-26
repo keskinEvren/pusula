@@ -41,7 +41,7 @@ import { Sheet } from '@/components/ui/sheet'
 import { ViewToggle } from '@/components/ui/view-toggle'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/lib/toast-context'
-import type { Subscription } from '@/types/database'
+import type { CreditCard, Subscription } from '@/types/database'
 
 export type ExpenseCategory =
   | 'Eğlence & Medya'
@@ -55,6 +55,7 @@ export type StrategicDecision = 'Devam' | 'Kararsız' | 'İptal Et'
 export default function SubscriptionsPage() {
   const { toast } = useToast()
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [cards, setCards] = useState<CreditCard[]>([])
   const [loading, setLoading] = useState(true)
 
   // Deletion confirmation
@@ -91,6 +92,8 @@ export default function SubscriptionsPage() {
     currency: 'TRY',
     period: 'Aylık',
     payment_method: 'Kredi Kartı',
+    renewal_day: '',
+    payment_card_id: '',
   })
 
   useEffect(() => {
@@ -109,13 +112,14 @@ export default function SubscriptionsPage() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const { data: sData, error } = await supabase
-        .from('subscriptions')
-        .select('*')
-        .order('amount', { ascending: false })
+      const [{ data: sData, error }, { data: cData }] = await Promise.all([
+        supabase.from('subscriptions').select('*').order('amount', { ascending: false }),
+        supabase.from('credit_cards').select('*').order('bank', { ascending: true }),
+      ])
 
       if (error) throw error
       if (sData) setSubscriptions(sData)
+      if (cData) setCards(cData)
     } catch (err) {
       console.error('Error loading subscriptions data:', err)
     } finally {
@@ -135,6 +139,8 @@ export default function SubscriptionsPage() {
       currency: prefill?.currency || 'TRY',
       period: normalizeSubscriptionPeriod(prefill?.period || 'Aylık'),
       payment_method: prefill?.payment_method || 'Kredi Kartı',
+      renewal_day: prefill?.renewal_day || '',
+      payment_card_id: prefill?.payment_card_id || '',
     })
     setIsModalOpen(true)
   }
@@ -161,6 +167,8 @@ export default function SubscriptionsPage() {
       currency: sub.currency || 'TRY',
       period: normalizeSubscriptionPeriod(sub.period),
       payment_method: sub.payment_method || 'Kredi Kartı',
+      renewal_day: sub.renewal_day ? sub.renewal_day.toString() : '',
+      payment_card_id: sub.payment_card_id || '',
     })
     setIsModalOpen(true)
   }
@@ -178,6 +186,10 @@ export default function SubscriptionsPage() {
 
       const isArchived = form.decision === 'İptal Et'
       const status = isArchived ? 'İptal' : 'Aktif'
+      const parsedRenewalDay = form.renewal_day ? parseInt(form.renewal_day, 10) : null
+      if (parsedRenewalDay !== null && (isNaN(parsedRenewalDay) || parsedRenewalDay < 1 || parsedRenewalDay > 31)) {
+        throw new Error('Yenileme günü 1 ile 31 arasında olmalıdır.')
+      }
 
       const payload = {
         service: form.service.trim(),
@@ -188,6 +200,8 @@ export default function SubscriptionsPage() {
         period: normalizeSubscriptionPeriod(form.period),
         decision: form.decision,
         payment_method: form.payment_method || null,
+        renewal_day: parsedRenewalDay,
+        payment_card_id: form.payment_card_id || null,
         status: status as any,
       }
 
@@ -897,7 +911,16 @@ export default function SubscriptionsPage() {
                           </CardDescription>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                        {sub.renewal_day && (
+                          <Badge
+                            variant="outline"
+                            className="text-[11px] font-mono shrink-0"
+                            title="Aylık yenileme / çekim günü"
+                          >
+                            Her ay {sub.renewal_day}. gün
+                          </Badge>
+                        )}
                         <Badge
                           variant={isOneTime ? 'secondary' : 'outline'}
                           className="text-[11px] font-medium shrink-0"
@@ -1189,8 +1212,51 @@ export default function SubscriptionsPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
+              <label htmlFor="sub-payment-card" className="text-xs font-semibold text-muted-foreground">
+                Bağlı Kredi Kartı (Opsiyonel)
+              </label>
+              <Select
+                id="sub-payment-card"
+                value={form.payment_card_id}
+                onChange={(e) => {
+                  const cardId = e.target.value
+                  const selected = cards.find((c) => c.id === cardId)
+                  setForm({
+                    ...form,
+                    payment_card_id: cardId,
+                    payment_method: selected ? `${selected.bank} ${selected.card_name}`.trim() : form.payment_method,
+                  })
+                }}
+              >
+                <option value="">Manuel / Kart Seçilmedi</option>
+                {cards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.bank} {c.card_name} {c.last_four ? `(**** ${c.last_four})` : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="sub-renewal-day" className="text-xs font-semibold text-muted-foreground">
+                Yenileme / Çekim Günü (Ayın Günü)
+              </label>
+              <Input
+                id="sub-renewal-day"
+                type="number"
+                min={1}
+                max={31}
+                placeholder="Örn: 15 (Opsiyonel)"
+                value={form.renewal_day}
+                onChange={(e) => setForm({ ...form, renewal_day: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
               <label htmlFor="sub-payment-method" className="text-xs font-semibold text-muted-foreground">
-                Ödeme Yolu / Kart
+                Ödeme Yolu / Kart Notu
               </label>
               <Input
                 id="sub-payment-method"
