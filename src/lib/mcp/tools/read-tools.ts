@@ -131,6 +131,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           routinesRes,
           logsRes,
           installmentsRes,
+          projectsRes,
         ] = await Promise.all([
           ctx.supabase.from('accounts').select('id, name, type, balance').eq('user_id', uid),
           ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, status').eq('user_id', uid),
@@ -154,6 +155,13 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
             .eq('status', 'Bekliyor')
             .lte('due_date', horizonYmd)
             .order('due_date', { ascending: true }),
+          ctx.supabase
+            .from('projects')
+            .select('id, name, slug, status, summary, next_action')
+            .eq('user_id', uid)
+            .in('status', ['Planlama', 'Geliştirmede', 'Canlı'])
+            .order('updated_at', { ascending: false })
+            .limit(8),
         ])
 
         const accounts = accountsRes.data || []
@@ -194,6 +202,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
               credit_cards: upcomingCardDueDates,
               debt_installments: installmentsRes.data || [],
             },
+            active_projects: projectsRes.data || [],
           }),
         }
       })
@@ -213,6 +222,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
         journal: z.boolean().optional(),
         financialOverview: z.boolean().optional(),
         transactions: z.boolean().optional(),
+        compactProjects: z.boolean().optional().describe('True ise projelerin uzun dokümantasyonunu gizleyip özet ve sıradaki adımı gösterir'),
       }),
       annotations: { readOnlyHint: true },
     },
@@ -222,10 +232,16 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
         { toolName: 'get_life_markdown', scope: 'read', input: args, entityType: 'life_md' },
         async () => {
           const vault = await loadNonSensitiveVaultData(ctx)
-          const hasExplicitSections = Object.values(args).some((v) => typeof v === 'boolean')
+          const { compactProjects, ...sectionArgs } = args
+          const hasExplicitSections = Object.values(sectionArgs).some((v) => typeof v === 'boolean')
           const result = generateLifeMarkdown(
             vault,
-            hasExplicitSections ? { includeSections: args } : undefined
+            hasExplicitSections || typeof compactProjects === 'boolean'
+              ? {
+                  ...(hasExplicitSections ? { includeSections: sectionArgs } : {}),
+                  ...(typeof compactProjects === 'boolean' ? { compactProjects } : {}),
+                }
+              : undefined
           )
           return {
             result: mcpOk({

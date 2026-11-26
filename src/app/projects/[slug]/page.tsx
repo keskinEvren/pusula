@@ -19,6 +19,8 @@ import {
   Clock,
   CalendarCheck,
   Trash2,
+  Target,
+  Check,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency, formatDate, slugify } from '@/lib/utils'
@@ -53,11 +55,17 @@ export default function ProjectDetailPage({
 
   const [submitting, setSubmitting] = useState(false)
 
+  const [quickNextAction, setQuickNextAction] = useState('')
+  const [quickSummary, setQuickSummary] = useState('')
+  const [savingQuickMeta, setSavingQuickMeta] = useState(false)
+
   // Project Edit Modal State
   const [isProjectEditModalOpen, setIsProjectEditModalOpen] = useState(false)
   const [projectEditForm, setProjectEditForm] = useState({
     name: '',
     slug: '',
+    summary: '',
+    next_action: '',
     project_type: 'saas' as NonNullable<Project['project_type']>,
     status: 'Planlama' as Project['status'],
     repo_url: '',
@@ -84,6 +92,8 @@ export default function ProjectDetailPage({
 
       if (pData) {
         setProject(pData)
+        setQuickNextAction(pData.next_action || '')
+        setQuickSummary(pData.summary || '')
         const savedDraft = typeof window !== 'undefined' ? localStorage.getItem(`pusula_project_doc_${slug}`) : null
         setMarkdownDoc(savedDraft !== null ? savedDraft : (pData.description || ''))
 
@@ -161,12 +171,41 @@ export default function ProjectDetailPage({
     setProjectEditForm({
       name: project.name,
       slug: project.slug,
+      summary: project.summary || '',
+      next_action: project.next_action || '',
       project_type: pType,
       status: project.status,
       repo_url: project.repo_url || '',
       live_url: project.live_url || '',
     })
     setIsProjectEditModalOpen(true)
+  }
+
+  const handleSaveQuickMeta = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!project) return
+    setSavingQuickMeta(true)
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from('projects')
+        .update({
+          summary: quickSummary.trim() || null,
+          next_action: quickNextAction.trim() || null,
+        })
+        .eq('id', project.id)
+        .select()
+        .single()
+      if (error) throw error
+      if (data) {
+        setProject(data)
+        toast.success('Sıradaki adım ve kısa özet güncellendi.')
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Güncellenemedi')
+    } finally {
+      setSavingQuickMeta(false)
+    }
   }
 
   const handleUpdateProject = async (e: React.FormEvent) => {
@@ -183,6 +222,8 @@ export default function ProjectDetailPage({
         .update({
           name: projectEditForm.name,
           slug: finalSlug,
+          summary: projectEditForm.summary.trim() || null,
+          next_action: projectEditForm.next_action.trim() || null,
           project_type: projectEditForm.project_type,
           status: projectEditForm.status,
           repo_url: projectEditForm.repo_url || null,
@@ -196,6 +237,8 @@ export default function ProjectDetailPage({
       if (data) {
         const prevSlug = project.slug
         setProject(data)
+        setQuickSummary(data.summary || '')
+        setQuickNextAction(data.next_action || '')
         setIsProjectEditModalOpen(false)
         toast.success('Proje bilgileri güncellendi!')
         if (data.slug !== prevSlug) {
@@ -404,6 +447,49 @@ export default function ProjectDetailPage({
           </p>
         </div>
       </div>
+
+      {/* Quick Next Action & Summary Strip */}
+      <form
+        onSubmit={handleSaveQuickMeta}
+        className="rounded-xl border border-primary/25 bg-card p-4 shadow-sm space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary uppercase tracking-wider">
+            <Target className="h-4 w-4" />
+            <span>Sıradaki Adım & Kısa Özet (AI & Hızlı Görünüm)</span>
+          </div>
+          <Button type="submit" size="sm" disabled={savingQuickMeta} className="h-7 text-xs gap-1.5 px-3">
+            <Check className="h-3.5 w-3.5" />
+            {savingQuickMeta ? 'Kaydediliyor...' : 'Kaydet'}
+          </Button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label htmlFor="quick-next-action" className="text-[11px] font-medium text-muted-foreground">
+              Sıradaki Somut Adım
+            </label>
+            <Input
+              id="quick-next-action"
+              placeholder="Örn: Müşteri teklif PDF şablonunu tamamla"
+              value={quickNextAction}
+              onChange={(e) => setQuickNextAction(e.target.value)}
+              className="text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="quick-summary" className="text-[11px] font-medium text-muted-foreground">
+              Kısa Özet (1–2 cümle)
+            </label>
+            <Input
+              id="quick-summary"
+              placeholder="Örn: Kişisel finans ve günlük odak yönetim paneli"
+              value={quickSummary}
+              onChange={(e) => setQuickSummary(e.target.value)}
+              className="text-xs"
+            />
+          </div>
+        </div>
+      </form>
 
       {/* Work Effort & Focus Sessions Card */}
       <Card className="border-border bg-card shadow-sm overflow-hidden">
@@ -614,6 +700,28 @@ export default function ProjectDetailPage({
             </div>
 
 
+
+            <div className="space-y-1">
+              <label htmlFor="proj-edit-summary" className="text-xs font-semibold text-muted-foreground">Kısa Özet</label>
+              <Input
+                id="proj-edit-summary"
+                placeholder="1–2 cümlelik proje özeti"
+                value={projectEditForm.summary}
+                onChange={(e) => setProjectEditForm({ ...projectEditForm, summary: e.target.value })}
+                className="text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="proj-edit-next" className="text-xs font-semibold text-muted-foreground">Sıradaki Somut Adım</label>
+              <Input
+                id="proj-edit-next"
+                placeholder="Bir sonraki eylem"
+                value={projectEditForm.next_action}
+                onChange={(e) => setProjectEditForm({ ...projectEditForm, next_action: e.target.value })}
+                className="text-xs"
+              />
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">

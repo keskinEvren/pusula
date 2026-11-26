@@ -119,6 +119,8 @@ function ProjectsContent() {
   const [projectForm, setProjectForm] = useState({
     name: '',
     slug: '',
+    summary: '',
+    next_action: '',
     description: '',
     project_type: 'saas' as NonNullable<Project['project_type']>,
     status: 'Planlama' as Project['status'],
@@ -173,6 +175,8 @@ function ProjectsContent() {
           user_id: user.id,
           name: projectForm.name,
           slug: finalSlug,
+          summary: projectForm.summary.trim() || null,
+          next_action: projectForm.next_action.trim() || null,
           description: projectForm.description || null,
           project_type: projectForm.project_type,
           status: projectForm.status,
@@ -190,6 +194,8 @@ function ProjectsContent() {
         setProjectForm({
           name: '',
           slug: '',
+          summary: '',
+          next_action: '',
           description: '',
           project_type: 'saas',
           status: 'Planlama',
@@ -450,14 +456,23 @@ function ProjectsContent() {
                       </div>
                     </div>
 
-                    {cleanDesc ? (
+                    {project.summary?.trim() || cleanDesc ? (
                       <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-                        {cleanDesc}
+                        {project.summary?.trim() || cleanDesc}
                       </p>
                     ) : (
                       <p className="text-xs text-muted-foreground/60 italic">
-                        Şartname veya açıklama girilmedi.
+                        Kısa özet veya şartname girilmedi.
                       </p>
+                    )}
+
+                    {project.next_action?.trim() && (
+                      <div className="rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs flex items-center gap-2">
+                        <Target className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span className="font-medium text-foreground line-clamp-1">
+                          Sıradaki Adım: {project.next_action}
+                        </span>
+                      </div>
                     )}
 
                     {/* Links */}
@@ -738,6 +753,12 @@ function ProjectsContent() {
                           <div className="text-[11px] font-mono text-muted-foreground">
                             /{project.slug}
                           </div>
+                          {project.next_action?.trim() && (
+                            <div className="text-[11px] text-primary mt-0.5 line-clamp-1 flex items-center gap-1">
+                              <Target className="h-3 w-3 shrink-0" />
+                              <span>{project.next_action}</span>
+                            </div>
+                          )}
                         </td>
 
                         <td className="p-3">
@@ -946,7 +967,29 @@ function ProjectsContent() {
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="prj-modal-desc" className="text-xs font-semibold text-muted-foreground">Açıklama</label>
+            <label htmlFor="prj-modal-summary" className="text-xs font-semibold text-muted-foreground">Kısa Özet (1–2 Cümle)</label>
+            <Input
+              id="prj-modal-summary"
+              placeholder="Örn: AI destekli kişisel yaşam ve finans kokpiti..."
+              value={projectForm.summary}
+              onChange={(e) => setProjectForm({ ...projectForm, summary: e.target.value })}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="prj-modal-next" className="text-xs font-semibold text-muted-foreground">Sıradaki Somut Adım</label>
+            <Input
+              id="prj-modal-next"
+              placeholder="Örn: Stripe webhook testlerini çalıştır ve canlıya al"
+              value={projectForm.next_action}
+              onChange={(e) => setProjectForm({ ...projectForm, next_action: e.target.value })}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="prj-modal-desc" className="text-xs font-semibold text-muted-foreground">Açıklama / Teknik Şartname</label>
             <Textarea
               id="prj-modal-desc"
               placeholder="Projenin temel amacı, hedef kitlesi ve değeri..."

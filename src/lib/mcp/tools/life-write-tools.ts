@@ -117,6 +117,8 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
       inputSchema: z.object({
         name: z.string().min(1).max(160),
         slug: z.string().min(1).max(100).optional(),
+        summary: z.string().max(400).optional().describe('Projenin 1-2 cümlelik kısa özeti'),
+        next_action: z.string().max(240).optional().describe('Projede atılacak bir sonraki somut adım'),
         description: z.string().max(20000).optional(),
         status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
         project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),
@@ -146,6 +148,8 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
               user_id: ctx.userId,
               name: args.name.trim(),
               slug: finalSlug,
+              summary: args.summary?.trim() || null,
+              next_action: args.next_action?.trim() || null,
               description: args.description ?? null,
               status: args.status ?? 'Planlama',
               project_type: args.project_type ?? 'saas',
@@ -169,6 +173,8 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
       inputSchema: z.object({
         id: z.string().uuid(),
         name: z.string().min(1).max(160).optional(),
+        summary: z.string().max(400).nullable().optional().describe('Projenin 1-2 cümlelik kısa özeti'),
+        next_action: z.string().max(240).nullable().optional().describe('Projede atılacak bir sonraki somut adım'),
         description: z.string().max(20000).nullable().optional(),
         status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
         project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),

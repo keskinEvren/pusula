@@ -567,7 +567,7 @@ describe('life-md-engine', () => {
     const result = generateLifeMarkdown(projectFinanceData)
     const projLine = result.markdown.split('\n').find((l) => l.includes('Müşteri E-Ticaret'))
     expect(projLine).toBeDefined()
-    expect(projLine).toContain('| Müşteri E-Ticaret | Müşteri | Canlı | - | Müşteri projesi |')
+    expect(projLine).toContain('| Müşteri E-Ticaret | Müşteri | Canlı | - | - | Müşteri projesi |')
   })
 
   it('yatırım fiyatı henüz girilmemişse veya 0 ise yanıltıcı -100% k/z üretmez', () => {
@@ -1714,6 +1714,38 @@ describe('life-md-engine', () => {
     // Persona matrisi bağlı hayalin kategorisini (Teknoloji) odak alanı olarak yansıtmalı
     expect(md).toContain('Mimar Evren')
     expect(md).toContain('Teknoloji')
+  })
+
+  it('compactProjects seçeneği proje uzun dokümantasyonunu gizleyip özet ve sıradaki adımı gösterir', () => {
+    const longSpec = 'Satır 1 çok uzun mimari analiz. '.repeat(25)
+    const projectData: PusulaVaultData = {
+      ...EMPTY_VAULT_DATA,
+      projects: [
+        {
+          id: 'p-compact',
+          user_id: 'u1',
+          slug: 'pusula-ai',
+          name: 'Pusula AI',
+          summary: 'Kısa 1 cümlelik özet',
+          next_action: 'Webhook imzasını doğrula',
+          description: longSpec,
+          status: 'Geliştirmede',
+          project_type: 'saas',
+          repo_url: null,
+          live_url: null,
+          created_at: '2026-11-01',
+          updated_at: '2026-11-01',
+        },
+      ],
+    }
+
+    const compactRes = generateLifeMarkdown(projectData, { compactProjects: true })
+    expect(compactRes.markdown).toContain('Kısa 1 cümlelik özet')
+    expect(compactRes.markdown).toContain('Webhook imzasını doğrula')
+    expect(compactRes.markdown).not.toContain('#### 📁 Pusula AI — Detaylı Dokümantasyon')
+
+    const fullRes = generateLifeMarkdown(projectData)
+    expect(fullRes.markdown).toContain('#### 📁 Pusula AI — Detaylı Dokümantasyon')
   })
 })
 

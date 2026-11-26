@@ -20,6 +20,7 @@ export interface LifeMdSectionOptions {
 export interface LifeMdOptions {
   customPreamble?: string
   includeSections?: LifeMdSectionOptions
+  compactProjects?: boolean
 }
 
 export interface LifeMdStats {
@@ -631,10 +632,12 @@ export function generateLifeMarkdown(
     if (projects.length === 0) {
       lines.push('*Kayıtlı proje bulunmuyor.*')
     } else {
-      lines.push('| Proje | Tür | Durum | URL / Repo | Açıklama |')
-      lines.push('| :--- | :--- | :--- | :--- | :--- |')
+      lines.push('| Proje | Tür | Durum | Sıradaki Adım | URL / Repo | Özet / Açıklama |')
+      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |')
       for (const p of projects) {
         const pType = PROJECT_TYPE_MAP[p.project_type] || p.project_type
+        const nextAction = cleanCell(p.next_action || '-')
+        const summaryText = p.summary && p.summary.trim() ? cleanCell(p.summary.trim()) : summarizeInline(p.description)
 
         const links = [
           p.live_url ? `[Canlı](${p.live_url})` : '',
@@ -642,11 +645,11 @@ export function generateLifeMarkdown(
         ].filter(Boolean).join(' ') || '-'
 
         lines.push(
-          `| ${cleanCell(p.name)} | ${cleanCell(pType)} | ${cleanCell(p.status)} | ${cleanCell(links)} | ${summarizeInline(p.description)} |`
+          `| ${cleanCell(p.name)} | ${cleanCell(pType)} | ${cleanCell(p.status)} | ${nextAction} | ${cleanCell(links)} | ${summaryText} |`
         )
       }
 
-      if (sections.projectAndIdeaDocs) {
+      if (sections.projectAndIdeaDocs && !options?.compactProjects) {
         const detailedProjects = projects.filter((p) => hasDetailedDoc(p.description))
         if (detailedProjects.length > 0) {
           lines.push('')
