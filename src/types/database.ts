@@ -1077,11 +1077,160 @@ export interface Database {
         }
         Relationships: []
       }
+      mcp_api_tokens: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          token_prefix: string
+          token_hash: string
+          scopes: ('read' | 'write:life' | 'write:finance')[]
+          last_used_at: string | null
+          expires_at: string | null
+          revoked_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          name: string
+          token_prefix: string
+          token_hash: string
+          scopes?: ('read' | 'write:life' | 'write:finance')[]
+          last_used_at?: string | null
+          expires_at?: string | null
+          revoked_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          token_prefix?: string
+          token_hash?: string
+          scopes?: ('read' | 'write:life' | 'write:finance')[]
+          last_used_at?: string | null
+          expires_at?: string | null
+          revoked_at?: string | null
+        }
+        Relationships: []
+      }
+      mcp_audit_logs: {
+        Row: {
+          id: string
+          user_id: string
+          auth_method: 'pat' | 'oauth'
+          token_id: string | null
+          client_info: string | null
+          tool_name: string
+          scope_used: string
+          status: 'success' | 'error' | 'denied'
+          input_summary: Json
+          entity_type: string | null
+          entity_id: string | null
+          error_message: string | null
+          duration_ms: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          auth_method: 'pat' | 'oauth'
+          token_id?: string | null
+          client_info?: string | null
+          tool_name: string
+          scope_used: string
+          status: 'success' | 'error' | 'denied'
+          input_summary?: Json
+          entity_type?: string | null
+          entity_id?: string | null
+          error_message?: string | null
+          duration_ms?: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          auth_method?: 'pat' | 'oauth'
+          token_id?: string | null
+          client_info?: string | null
+          tool_name?: string
+          scope_used?: string
+          status?: 'success' | 'error' | 'denied'
+          input_summary?: Json
+          entity_type?: string | null
+          entity_id?: string | null
+          error_message?: string | null
+          duration_ms?: number
+        }
+        Relationships: []
+      }
+      mcp_idempotency_keys: {
+        Row: {
+          id: string
+          user_id: string
+          idempotency_key: string
+          tool_name: string
+          response_payload: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          idempotency_key: string
+          tool_name: string
+          response_payload: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          idempotency_key?: string
+          tool_name?: string
+          response_payload?: Json
+        }
+        Relationships: []
+      }
+      mcp_user_settings: {
+        Row: {
+          user_id: string
+          mcp_enabled: boolean
+          max_single_tx_amount: number
+          rate_limit_per_min: number
+          oauth_scopes: ('read' | 'write:life' | 'write:finance')[]
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          mcp_enabled?: boolean
+          max_single_tx_amount?: number
+          rate_limit_per_min?: number
+          oauth_scopes?: ('read' | 'write:life' | 'write:finance')[]
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          mcp_enabled?: boolean
+          max_single_tx_amount?: number
+          rate_limit_per_min?: number
+          oauth_scopes?: ('read' | 'write:life' | 'write:finance')[]
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      fn_mcp_invoke_atomic: {
+        Args: {
+          p_user_id: string
+          p_rpc_name: string
+          p_args: Json
+        }
+        Returns: Json
+      }
       fn_commit_statement_import_atomic: {
         Args: { p_payload: Json }
         Returns: Json
@@ -1206,4 +1355,7 @@ export type IncomeUpdate = Database['public']['Tables']['incomes']['Update']
 export type DebtInstallment = Database['public']['Tables']['debt_installments']['Row']
 export type DebtInstallmentInsert = Database['public']['Tables']['debt_installments']['Insert']
 export type DebtInstallmentUpdate = Database['public']['Tables']['debt_installments']['Update']
+export type McpApiToken = Database['public']['Tables']['mcp_api_tokens']['Row']
+export type McpAuditLog = Database['public']['Tables']['mcp_audit_logs']['Row']
+export type McpUserSettings = Database['public']['Tables']['mcp_user_settings']['Row']
 

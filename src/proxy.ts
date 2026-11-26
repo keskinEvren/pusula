@@ -1,14 +1,26 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+function buildLoginRedirectUrl(request: NextRequest) {
+  const { pathname, search } = request.nextUrl
+  const url = request.nextUrl.clone()
+  url.pathname = '/login'
+  url.search = ''
+  if (pathname.startsWith('/auth/oauth/')) {
+    url.searchParams.set('next', `${pathname}${search}`)
+  }
+  return url
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Service worker, public assets and cron routes bypass cookie-based auth
+  // Service worker, public assets, cron routes, MCP endpoint and OAuth discovery bypass cookie-based auth
   const isPublicFile = pathname === '/manifest.json' || pathname === '/icon.svg' || pathname === '/sw.js' || pathname.startsWith('/_next/')
   const isCronRoute = pathname.startsWith('/api/cron/')
+  const isBearerMcpOrDiscovery = pathname === '/api/mcp' || pathname.startsWith('/.well-known/')
 
-  if (isPublicFile || isCronRoute) {
+  if (isPublicFile || isCronRoute || isBearerMcpOrDiscovery) {
     return NextResponse.next({
       request,
     })
@@ -23,9 +35,7 @@ export async function proxy(request: NextRequest) {
 
   if (!supabaseUrl || !supabaseKey) {
     console.error('Missing Supabase environment variables. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local.')
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
+    return NextResponse.redirect(buildLoginRedirectUrl(request))
   }
 
   try {
@@ -54,9 +64,7 @@ export async function proxy(request: NextRequest) {
     const isAuthRoute = pathname === '/login' || pathname === '/signup' || pathname === '/auth/callback'
 
     if (!user && !isAuthRoute) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/login'
-      const redirectResponse = NextResponse.redirect(url)
+      const redirectResponse = NextResponse.redirect(buildLoginRedirectUrl(request))
       supabaseResponse.cookies.getAll().forEach((cookie) => {
         redirectResponse.cookies.set(cookie.name, cookie.value, cookie)
       })
@@ -74,7 +82,16 @@ export async function proxy(request: NextRequest) {
     }
   } catch (err) {
     console.error('Proxy auth error:', err)
-    if (pathname !== '/login' && pathname !== '/signup' && pathname !== '/auth/callback' && pathname !== '/manifest.json' && pathname !== '/sw.js' && !pathname.startsWith('/api/cron/')) {
+    if (
+      pathname !== '/login' &&
+      pathname !== '/signup' &&
+      pathname !== '/auth/callback' &&
+      pathname !== '/manifest.json' &&
+      pathname !== '/sw.js' &&
+      !pathname.startsWith('/api/cron/') &&
+      pathname !== '/api/mcp' &&
+      !pathname.startsWith('/.well-known/')
+    ) {
       const url = request.nextUrl.clone()
       url.pathname = '/login'
       url.search = ''

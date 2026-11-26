@@ -6,6 +6,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Compass, Lock, Mail, ArrowRight, Eye, EyeOff, ChartNoAxesColumnIncreasing, Folder, CalendarDays, Target, ShieldCheck, Github, Sun, Moon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { getSafeRedirectPath } from '@/lib/safe-redirect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import styles from './login.module.css'
@@ -35,7 +36,9 @@ export default function LoginPage() {
       if (error) {
         setError(error.message || 'Giriş yapılamadı. Bilgilerinizi kontrol edin.')
       } else {
-        router.push('/')
+        const nextParam =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('next') : null
+        router.push(getSafeRedirectPath(nextParam))
         router.refresh()
       }
     } catch {

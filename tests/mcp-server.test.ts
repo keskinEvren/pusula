@@ -1,0 +1,316 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  authenticateMcpRequest,
+  checkMcpRateLimit,
+  generateMcpToken,
+  hashMcpToken,
+  resetMcpRateLimitForTests,
+} from '@/lib/mcp/auth'
+import { validateFinanceAmount, validateFinanceDate } from '@/lib/mcp/finance-guardrails'
+import type { McpAuthContext } from '@/lib/mcp/types'
+
+const { createAdminClientMock } = vi.hoisted(() => ({
+  createAdminClientMock: vi.fn(),
+}))
+
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: createAdminClientMock,
+}))
+
+function buildMockAdminSupabase(options: {
+  tokenRow?: Record<string, unknown> | null
+  settingsRow?: Record<string, unknown> | null
+  idempotencyRow?: Record<string, unknown> | null
+  accounts?: Array<Record<string, unknown>>
+  cards?: Array<Record<string, unknown>>
+  rpcResult?: Record<string, unknown>
+}) {
+  const insertedAudits: Array<Record<string, unknown>> = []
+  const insertedIdeas: Array<Record<string, unknown>> = []
+  const insertedIdempotency: Array<Record<string, unknown>> = []
+  let rpcCalls = 0
+
+  function makeQueryBuilder(table: string) {
+    const filters: Record<string, unknown> = {}
+    const builder: any = {
+      select: () => builder,
+      eq: (col: string, val: unknown) => {
+        filters[col] = val
+        return builder
+      },
+      in: () => builder,
+      is: () => builder,
+      gte: () => builder,
+      lte: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      insert: (row: Record<string, unknown>) => {
+        if (table === 'mcp_audit_logs') insertedAudits.push(row)
+        if (table === 'ideas') insertedIdeas.push(row)
+        return {
+          select: () => ({
+            single: async () => ({
+              data: { id: 'new-id-1', ...row },
+              error: null,
+            }),
+          }),
+          then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+        }
+      },
+      upsert: (row: Record<string, unknown>) => {
+        if (table === 'mcp_idempotency_keys') insertedIdempotency.push(row)
+        return Promise.resolve({ data: row, error: null })
+      },
+      update: () => builder,
+      maybeSingle: async () => {
+        if (table === 'mcp_api_tokens') return { data: options.tokenRow ?? null, error: null }
+        if (table === 'mcp_user_settings') return { data: options.settingsRow ?? null, error: null }
+        if (table === 'mcp_idempotency_keys') return { data: options.idempotencyRow ?? null, error: null }
+        if (table === 'accounts') {
+          const match = (options.accounts || []).find((a) => a.id === filters.id)
+          return { data: match ?? null, error: null }
+        }
+        return { data: null, error: null }
+      },
+      then: (resolve: (v: unknown) => void) => {
+        if (table === 'accounts') return resolve({ data: options.accounts || [], error: null })
+        if (table === 'credit_cards') return resolve({ data: options.cards || [], error: null })
+        return resolve({ data: [], error: null })
+      },
+    }
+    return builder
+  }
+
+  return {
+    insertedAudits,
+    insertedIdeas,
+    insertedIdempotency,
+    getRpcCalls: () => rpcCalls,
+    client: {
+      from: (table: string) => makeQueryBuilder(table),
+      rpc: async () => {
+        rpcCalls += 1
+        return { data: options.rpcResult ?? { success: true, transaction_id: 'tx-1' }, error: null }
+      },
+    },
+  }
+}
+
+describe('MCP auth, guardrails, and HTTP transport', () => {
+  beforeEach(() => {
+    resetMcpRateLimitForTests()
+    createAdminClientMock.mockReset()
+  })
+
+  it('generates prefixed tokens and hashes them deterministically', () => {
+    const { rawToken, tokenPrefix, tokenHash } = generateMcpToken()
+    expect(rawToken.startsWith('psl_mcp_')).toBe(true)
+    expect(tokenPrefix).toBe(rawToken.slice(0, 16))
+    expect(tokenHash).toBe(hashMcpToken(rawToken))
+    expect(tokenHash).toHaveLength(64)
+  })
+
+  it('enforces per-user sliding rate limit', () => {
+    const now = 1_000_000
+    expect(checkMcpRateLimit('u1', 2, now).allowed).toBe(true)
+    expect(checkMcpRateLimit('u1', 2, now + 100).allowed).toBe(true)
+    expect(checkMcpRateLimit('u1', 2, now + 200).allowed).toBe(false)
+    expect(checkMcpRateLimit('u1', 2, now + 61_000).allowed).toBe(true)
+  })
+
+  it('enforces 100k default transaction cap and date bounds', () => {
+    const mockCtx = {
+      settings: { maxSingleTxAmount: 100000 },
+    } as McpAuthContext
+
+    expect(validateFinanceAmount(mockCtx, 0).ok).toBe(false)
+    expect(validateFinanceAmount(mockCtx, 100000).ok).toBe(true)
+    expect(validateFinanceAmount(mockCtx, 100000.01).ok).toBe(false)
+
+    const fixedNow = new Date('2026-11-26T10:00:00Z')
+    expect(validateFinanceDate('2026-11-26', fixedNow).ok).toBe(true)
+    expect(validateFinanceDate('2025-10-01', fixedNow).ok).toBe(false)
+    expect(validateFinanceDate('2026-12-15', fixedNow).ok).toBe(false)
+  })
+
+  it('rejects missing bearer, revoked PAT, expired PAT, and Kill-Switch disabled state', async () => {
+    const missing = await authenticateMcpRequest(new Request('http://localhost/api/mcp', { method: 'POST' }))
+    expect(missing.ok).toBe(false)
+    if (!missing.ok) expect(missing.status).toBe(401)
+
+    const { rawToken } = generateMcpToken()
+
+    createAdminClientMock.mockReturnValue(
+      buildMockAdminSupabase({
+        tokenRow: {
+          id: 'tok-1',
+          user_id: 'user-1',
+          scopes: ['read'],
+          expires_at: null,
+          revoked_at: '2026-11-20T00:00:00Z',
+        },
+      }).client
+    )
+    const revoked = await authenticateMcpRequest(
+      new Request('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawToken}` },
+      })
+    )
+    expect(revoked.ok).toBe(false)
+    if (!revoked.ok) expect(revoked.status).toBe(401)
+
+    createAdminClientMock.mockReturnValue(
+      buildMockAdminSupabase({
+        tokenRow: {
+          id: 'tok-2',
+          user_id: 'user-1',
+          scopes: ['read'],
+          expires_at: '2025-01-01T00:00:00Z',
+          revoked_at: null,
+        },
+      }).client
+    )
+    const expired = await authenticateMcpRequest(
+      new Request('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawToken}` },
+      })
+    )
+    expect(expired.ok).toBe(false)
+    if (!expired.ok) expect(expired.status).toBe(401)
+
+    createAdminClientMock.mockReturnValue(
+      buildMockAdminSupabase({
+        tokenRow: {
+          id: 'tok-3',
+          user_id: 'user-1',
+          scopes: ['read'],
+          expires_at: null,
+          revoked_at: null,
+        },
+        settingsRow: {
+          mcp_enabled: false,
+          max_single_tx_amount: 100000,
+          rate_limit_per_min: 30,
+          oauth_scopes: ['read'],
+        },
+      }).client
+    )
+    const killSwitched = await authenticateMcpRequest(
+      new Request('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rawToken}` },
+      })
+    )
+    expect(killSwitched.ok).toBe(false)
+    if (!killSwitched.ok) expect(killSwitched.status).toBe(403)
+  })
+
+  it('serves /api/mcp over Streamable HTTP, enforces scopes, logs audit, and replays idempotency keys', async () => {
+    const { POST } = await import('@/app/api/mcp/route')
+    const { GET: getDiscovery } = await import('@/app/.well-known/oauth-protected-resource/route')
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://demo.supabase.co'
+    process.env.NEXT_PUBLIC_APP_URL = 'https://pusula.test'
+
+    // 1. OAuth Protected Resource Discovery
+    const discRes = await getDiscovery(new Request('https://pusula.test/.well-known/oauth-protected-resource'))
+    expect(discRes.status).toBe(200)
+    const discJson = await discRes.json()
+    expect(discJson.resource).toBe('https://pusula.test/api/mcp')
+    expect(discJson.authorization_servers).toEqual(['https://demo.supabase.co/auth/v1'])
+
+    // 2. Unauthorized emits WWW-Authenticate resource_metadata challenge
+    const unauthRes = await POST(new Request('https://pusula.test/api/mcp', { method: 'POST' }))
+    expect(unauthRes.status).toBe(401)
+    expect(unauthRes.headers.get('www-authenticate')).toContain(
+      'resource_metadata="https://pusula.test/.well-known/oauth-protected-resource"'
+    )
+
+    // 3. Read-only token denied on write tool and audited
+    const { rawToken } = generateMcpToken()
+    const readMock = buildMockAdminSupabase({
+      tokenRow: {
+        id: 'tok-read',
+        user_id: 'user-1',
+        scopes: ['read'],
+        expires_at: null,
+        revoked_at: null,
+      },
+    })
+    createAdminClientMock.mockReturnValue(readMock.client)
+
+    const deniedRes = await POST(
+      new Request('https://pusula.test/api/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'create_idea',
+            arguments: { title: 'İzinsiz Fikir' },
+          },
+        }),
+      })
+    )
+    expect(deniedRes.status).toBe(200)
+    const deniedPayload = await deniedRes.json()
+    expect(deniedPayload.result.isError).toBe(true)
+    expect(deniedPayload.result.content[0].text).toContain('Yetki reddedildi')
+    expect(readMock.insertedIdeas).toHaveLength(0)
+    expect(readMock.insertedAudits[0]?.status).toBe('denied')
+
+    // 4. Idempotency replay skips atomic RPC execution
+    const financeMock = buildMockAdminSupabase({
+      tokenRow: {
+        id: 'tok-fin',
+        user_id: 'user-1',
+        scopes: ['read', 'write:finance'],
+        expires_at: null,
+        revoked_at: null,
+      },
+      idempotencyRow: {
+        tool_name: 'record_expense',
+        response_payload: { success: true, transaction_id: 'tx-existing', amount: 150 },
+      },
+    })
+    createAdminClientMock.mockReturnValue(financeMock.client)
+
+    const replayRes = await POST(
+      new Request('https://pusula.test/api/mcp', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'record_expense',
+            arguments: {
+              amount: 150,
+              description: 'Kahve',
+              account_name: 'Vadesiz',
+              idempotency_key: 'idem-abc-1',
+            },
+          },
+        }),
+      })
+    )
+    const replayPayload = await replayRes.json()
+    const parsedBody = JSON.parse(replayPayload.result.content[0].text)
+    expect(parsedBody.idempotent_replay).toBe(true)
+    expect(parsedBody.transaction_id).toBe('tx-existing')
+    expect(financeMock.getRpcCalls()).toBe(0)
+  })
+})

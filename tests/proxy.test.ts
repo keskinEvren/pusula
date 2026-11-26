@@ -4,7 +4,11 @@ const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }))
 vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({ auth: { getUser } }) }))
 import { proxy } from '@/proxy'
 describe('route protection', () => {
-  beforeEach(() => { getUser.mockReset() })
+  beforeEach(() => {
+    getUser.mockReset()
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co'
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-test-key'
+  })
   it.each(['/accounts','/projects/private.name','/login-lookalike'])('protects %s anonymously', async (path) => {
     getUser.mockResolvedValue({ data: { user: null } })
     expect((await proxy(new NextRequest('http://localhost'+path))).headers.get('location')).toBe('http://localhost/login')
@@ -14,7 +18,15 @@ describe('route protection', () => {
     const response = await proxy(new NextRequest('http://localhost/accounts'))
     expect(response.headers.get('location')).toBe('http://localhost/login')
   })
-  it.each(['/sw.js', '/manifest.json', '/icon.svg', '/api/cron/morning', '/api/cron/evening'])(
+  it.each([
+    '/sw.js',
+    '/manifest.json',
+    '/icon.svg',
+    '/api/cron/morning',
+    '/api/cron/evening',
+    '/api/mcp',
+    '/.well-known/oauth-protected-resource',
+  ])(
     'allows %s without redirecting to login',
     async (publicPath) => {
       getUser.mockResolvedValue({ data: { user: null } })
@@ -22,4 +34,11 @@ describe('route protection', () => {
       expect(response.headers.get('location')).toBeNull()
     }
   )
+  it('preserves next query param for oauth consent route when unauthenticated', async () => {
+    getUser.mockResolvedValue({ data: { user: null } })
+    const response = await proxy(new NextRequest('http://localhost/auth/oauth/consent?authorization_id=req-123'))
+    expect(response.headers.get('location')).toBe(
+      'http://localhost/login?next=%2Fauth%2Foauth%2Fconsent%3Fauthorization_id%3Dreq-123'
+    )
+  })
 })

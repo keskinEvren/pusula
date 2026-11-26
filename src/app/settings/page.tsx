@@ -30,6 +30,8 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PageHeader } from '@/components/layout/page-header'
+import { McpSettingsCard } from '@/components/settings/mcp-settings-card'
+import { McpAuditAndGrants } from '@/components/settings/mcp-audit-and-grants'
 import { useToast } from '@/lib/toast-context'
 import {
   isPushSupported,
@@ -614,6 +616,10 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* 🤖 YAPAY ZEKA & ÖZEL MCP ERİŞİMİ */}
+      <McpSettingsCard />
+      <McpAuditAndGrants />
 
       {/* Accounts Overview */}
       <Card className="border-border bg-card shadow-sm">

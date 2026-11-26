@@ -1,0 +1,463 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { calculateNetWorth, calculatePortfolioMetrics } from '@/lib/finance-engine'
+import { generateLifeMarkdown } from '@/lib/life-md-engine'
+import type { PusulaVaultData } from '@/lib/vault-engine'
+import { hasMcpScope } from '../auth'
+import { withMcpAudit } from '../audit'
+import { getTodayIstanbulYmd } from '../finance-guardrails'
+import { mcpErr, mcpOk, type McpAuthContext } from '../types'
+
+async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVaultData> {
+  const uid = ctx.userId
+  const [
+    accountsRes,
+    cardsRes,
+    txsRes,
+    debtsRes,
+    installmentsRes,
+    subsRes,
+    incomesRes,
+    mappingsRes,
+    investmentsRes,
+    projectsRes,
+    ideasRes,
+    agendaRes,
+    dreamsRes,
+    routinesRes,
+    routineLogsRes,
+    journalRes,
+  ] = await Promise.all([
+    ctx.supabase.from('accounts').select('*').eq('user_id', uid),
+    ctx.supabase.from('credit_cards').select('*').eq('user_id', uid),
+    ctx.supabase.from('transactions').select('*').eq('user_id', uid).order('date', { ascending: false }).limit(500),
+    ctx.supabase.from('debts').select('*').eq('user_id', uid),
+    ctx.supabase.from('debt_installments').select('*').eq('user_id', uid).order('due_date', { ascending: true }),
+    ctx.supabase.from('subscriptions').select('*').eq('user_id', uid),
+    ctx.supabase.from('incomes').select('*').eq('user_id', uid),
+    ctx.supabase.from('merchant_mappings').select('*').eq('user_id', uid),
+    ctx.supabase.from('investments').select('*').eq('user_id', uid),
+    ctx.supabase.from('projects').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
+    ctx.supabase.from('ideas').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
+    ctx.supabase.from('agenda_items').select('*').eq('user_id', uid).order('plan_date', { ascending: true }),
+    ctx.supabase.from('dreams').select('*').eq('user_id', uid).order('order_index', { ascending: true }),
+    ctx.supabase.from('routines').select('*').eq('user_id', uid).order('order_index', { ascending: true }),
+    ctx.supabase.from('routine_logs').select('*').eq('user_id', uid).order('log_date', { ascending: false }).limit(500),
+    ctx.supabase.from('journal_entries').select('*').eq('user_id', uid).order('entry_date', { ascending: false }).limit(100),
+  ])
+
+  const cards = cardsRes.data || []
+  const cardIds = cards.map((c) => c.id)
+  const statementsRes =
+    cardIds.length > 0
+      ? await ctx.supabase.from('card_statements').select('*').in('card_id', cardIds)
+      : { data: [] }
+
+  // GÜVENLİK: credentials ve push_subscriptions kesinlikle dışarıda bırakılır!
+  return {
+    accounts: accountsRes.data || [],
+    credit_cards: cards,
+    card_statements: statementsRes.data || [],
+    transactions: txsRes.data || [],
+    debts: debtsRes.data || [],
+    debt_installments: installmentsRes.data || [],
+    subscriptions: subsRes.data || [],
+    incomes: incomesRes.data || [],
+    merchant_mappings: mappingsRes.data || [],
+    investments: investmentsRes.data || [],
+    projects: projectsRes.data || [],
+    ideas: ideasRes.data || [],
+    agenda_items: agendaRes.data || [],
+    dreams: dreamsRes.data || [],
+    routines: routinesRes.data || [],
+    routine_logs: routineLogsRes.data || [],
+    journal_entries: journalRes.data || [],
+    statement_imports: [],
+    credentials: [],
+  }
+}
+
+export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
+  // Resource: pusula://context/life-md
+  server.registerResource(
+    'life_md_context',
+    'pusula://context/life-md',
+    {
+      title: 'Pusula Life.md Bağlam Raporu',
+      description: 'Kullanıcının finansal ve üretkenlik durumunun Markdown özeti (şifre kasası hariç).',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => {
+      if (!hasMcpScope(ctx, 'read')) {
+        throw new Error("Yetki reddedildi: 'pusula://context/life-md' kaynağı 'read' izni gerektirir.")
+      }
+      const vault = await loadNonSensitiveVaultData(ctx)
+      const result = generateLifeMarkdown(vault)
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'text/markdown',
+            text: result.markdown,
+          },
+        ],
+      }
+    }
+  )
+
+  server.registerTool(
+    'get_cockpit_summary',
+    {
+      title: 'Kokpit Özeti',
+      description:
+        'Kullanıcının güncel net varlık, hazır nakit, kart borcu, bugünkü ajanda maddeleri, rutin ilerlemesi ve yaklaşan ödemelerinin özetini döner.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      withMcpAudit(ctx, { toolName: 'get_cockpit_summary', scope: 'read', entityType: 'cockpit' }, async () => {
+        const today = getTodayIstanbulYmd()
+        const in14Days = new Date(`${today}T12:00:00Z`)
+        in14Days.setUTCDate(in14Days.getUTCDate() + 14)
+        const horizonYmd = in14Days.toISOString().slice(0, 10)
+        const uid = ctx.userId
+
+        const [
+          accountsRes,
+          debtsRes,
+          cardsRes,
+          investmentsRes,
+          agendaRes,
+          routinesRes,
+          logsRes,
+          installmentsRes,
+        ] = await Promise.all([
+          ctx.supabase.from('accounts').select('id, name, type, balance').eq('user_id', uid),
+          ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, status').eq('user_id', uid),
+          ctx.supabase
+            .from('credit_cards')
+            .select('id, bank, card_name, current_debt, statement_debt, minimum_payment, due_date')
+            .eq('user_id', uid),
+          ctx.supabase.from('investments').select('quantity, current_price').eq('user_id', uid),
+          ctx.supabase
+            .from('agenda_items')
+            .select('id, title, plan_date, plan_time, status, project_id')
+            .eq('user_id', uid)
+            .eq('plan_date', today)
+            .order('plan_time', { ascending: true }),
+          ctx.supabase.from('routines').select('id, title, time_block, is_active').eq('user_id', uid).eq('is_active', true),
+          ctx.supabase.from('routine_logs').select('routine_id, status').eq('user_id', uid).eq('log_date', today),
+          ctx.supabase
+            .from('debt_installments')
+            .select('id, debt_id, installment_no, due_date, amount, status')
+            .eq('user_id', uid)
+            .eq('status', 'Bekliyor')
+            .lte('due_date', horizonYmd)
+            .order('due_date', { ascending: true }),
+        ])
+
+        const accounts = accountsRes.data || []
+        const debts = debtsRes.data || []
+        const cards = cardsRes.data || []
+        const investments = investmentsRes.data || []
+        const netWorth = calculateNetWorth(accounts, debts, cards, investments)
+
+        const routineLogsMap = new Map((logsRes.data || []).map((l) => [l.routine_id, l.status]))
+        const routines = (routinesRes.data || []).map((r) => ({
+          id: r.id,
+          title: r.title,
+          time_block: r.time_block,
+          today_status: routineLogsMap.get(r.id) || 'pending',
+        }))
+
+        const upcomingCardDueDates = cards
+          .filter((c) => c.due_date && c.due_date >= today && c.due_date <= horizonYmd && Number(c.current_debt) > 0)
+          .map((c) => ({
+            card_id: c.id,
+            card: `${c.bank} ${c.card_name}`,
+            due_date: c.due_date,
+            current_debt: c.current_debt,
+            minimum_payment: c.minimum_payment,
+          }))
+
+        return {
+          result: mcpOk({
+            date: today,
+            net_worth: netWorth,
+            today_agenda: agendaRes.data || [],
+            today_routines: {
+              total: routines.length,
+              completed: routines.filter((r) => r.today_status !== 'pending' && r.today_status !== 'skipped').length,
+              items: routines,
+            },
+            upcoming_payments: {
+              credit_cards: upcomingCardDueDates,
+              debt_installments: installmentsRes.data || [],
+            },
+          }),
+        }
+      })
+  )
+
+  server.registerTool(
+    'get_life_markdown',
+    {
+      title: 'Life.md Bağlam Raporu Getir',
+      description: 'Seçilen modüllere göre Pusula Life.md Markdown özetini üretir (şifre kasası hiçbir zaman dahil edilmez).',
+      inputSchema: z.object({
+        executiveSummary: z.boolean().optional(),
+        dreamsAndGoals: z.boolean().optional(),
+        projectsAndIdeas: z.boolean().optional(),
+        projectAndIdeaDocs: z.boolean().optional(),
+        routinesAndAgenda: z.boolean().optional(),
+        journal: z.boolean().optional(),
+        financialOverview: z.boolean().optional(),
+        transactions: z.boolean().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'get_life_markdown', scope: 'read', input: args, entityType: 'life_md' },
+        async () => {
+          const vault = await loadNonSensitiveVaultData(ctx)
+          const hasExplicitSections = Object.values(args).some((v) => typeof v === 'boolean')
+          const result = generateLifeMarkdown(
+            vault,
+            hasExplicitSections ? { includeSections: args } : undefined
+          )
+          return {
+            result: mcpOk({
+              stats: result.stats,
+              markdown: result.markdown,
+            }),
+          }
+        }
+      )
+  )
+
+  server.registerTool(
+    'list_projects_and_ideas',
+    {
+      title: 'Projeler ve Fikirleri Listele',
+      description: 'Kullanıcının projelerini ve fikir havuzunu opsiyonel durum ve tür filtreleriyle listeler.',
+      inputSchema: z.object({
+        project_status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
+        project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),
+        idea_status: z.enum(['inbox', 'maybe', 'decided', 'killed', 'promoted']).optional(),
+        query: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'list_projects_and_ideas', scope: 'read', input: args, entityType: 'projects_ideas' },
+        async () => {
+          let projectsQ = ctx.supabase
+            .from('projects')
+            .select('*')
+            .eq('user_id', ctx.userId)
+            .order('updated_at', { ascending: false })
+          if (args.project_status) projectsQ = projectsQ.eq('status', args.project_status)
+          if (args.project_type) projectsQ = projectsQ.eq('project_type', args.project_type)
+
+          let ideasQ = ctx.supabase
+            .from('ideas')
+            .select('*')
+            .eq('user_id', ctx.userId)
+            .order('updated_at', { ascending: false })
+          if (args.idea_status) ideasQ = ideasQ.eq('status', args.idea_status)
+
+          const [pRes, iRes] = await Promise.all([projectsQ, ideasQ])
+          if (pRes.error) return { result: mcpErr(pRes.error.message), errorMessage: pRes.error.message }
+          if (iRes.error) return { result: mcpErr(iRes.error.message), errorMessage: iRes.error.message }
+
+          const needle = args.query?.trim().toLocaleLowerCase('tr-TR')
+          const projects = (pRes.data || []).filter((p) =>
+            needle ? `${p.name} ${p.description || ''}`.toLocaleLowerCase('tr-TR').includes(needle) : true
+          )
+          const ideas = (iRes.data || []).filter((i) =>
+            needle ? `${i.title} ${i.description || ''}`.toLocaleLowerCase('tr-TR').includes(needle) : true
+          )
+
+          return { result: mcpOk({ projects, ideas }) }
+        }
+      )
+  )
+
+  server.registerTool(
+    'list_agenda_and_routines',
+    {
+      title: 'Ajanda ve Rutinleri Listele',
+      description: 'Tarih aralığına göre ajanda görevlerini (opsiyonel backlog dahil) ve belirtilen günün rutin durumlarını döner.',
+      inputSchema: z.object({
+        start_date: z.string().optional().describe('YYYY-AA-GG başlangıç tarihi (varsayılan bugün)'),
+        end_date: z.string().optional().describe('YYYY-AA-GG bitiş tarihi (varsayılan başlangıç ile aynı)'),
+        include_backlog: z.boolean().optional().describe('Tarihsiz backlog görevlerini dahil et'),
+        routine_date: z.string().optional().describe('Rutin kayıtları için YYYY-AA-GG tarihi (varsayılan bugün)'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'list_agenda_and_routines', scope: 'read', input: args, entityType: 'agenda_routines' },
+        async () => {
+          const today = getTodayIstanbulYmd()
+          const startDate = args.start_date || today
+          const endDate = args.end_date || startDate
+          const routineDate = args.routine_date || today
+
+          const [agendaRes, backlogRes, routinesRes, logsRes] = await Promise.all([
+            ctx.supabase
+              .from('agenda_items')
+              .select('*')
+              .eq('user_id', ctx.userId)
+              .gte('plan_date', startDate)
+              .lte('plan_date', endDate)
+              .order('plan_date', { ascending: true })
+              .order('plan_time', { ascending: true }),
+            args.include_backlog
+              ? ctx.supabase
+                  .from('agenda_items')
+                  .select('*')
+                  .eq('user_id', ctx.userId)
+                  .is('plan_date', null)
+                  .order('created_at', { ascending: false })
+              : Promise.resolve({ data: [], error: null }),
+            ctx.supabase
+              .from('routines')
+              .select('*')
+              .eq('user_id', ctx.userId)
+              .eq('is_active', true)
+              .order('order_index', { ascending: true }),
+            ctx.supabase
+              .from('routine_logs')
+              .select('*')
+              .eq('user_id', ctx.userId)
+              .eq('log_date', routineDate),
+          ])
+
+          if (agendaRes.error) return { result: mcpErr(agendaRes.error.message), errorMessage: agendaRes.error.message }
+          if (routinesRes.error) return { result: mcpErr(routinesRes.error.message), errorMessage: routinesRes.error.message }
+
+          const logByRoutine = new Map((logsRes.data || []).map((l) => [l.routine_id, l]))
+          const routines = (routinesRes.data || []).map((r) => ({
+            ...r,
+            log: logByRoutine.get(r.id) || null,
+          }))
+
+          return {
+            result: mcpOk({
+              agenda_range: { start_date: startDate, end_date: endDate },
+              agenda_items: agendaRes.data || [],
+              backlog_items: backlogRes.data || [],
+              routine_date: routineDate,
+              routines,
+            }),
+          }
+        }
+      )
+  )
+
+  server.registerTool(
+    'list_journal_entries',
+    {
+      title: 'Seyir Defteri Kayıtlarını Listele',
+      description: 'Tarih, ruh hali (mood), etiket veya metin aramasıyla günlük kayıtlarını getirir.',
+      inputSchema: z.object({
+        start_date: z.string().optional(),
+        end_date: z.string().optional(),
+        mood: z.enum(['high_energy', 'calm', 'low_energy', 'stormy', 'reflective']).optional(),
+        tag: z.string().optional(),
+        query: z.string().optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'list_journal_entries', scope: 'read', input: args, entityType: 'journal_entries' },
+        async () => {
+          let q = ctx.supabase
+            .from('journal_entries')
+            .select('*')
+            .eq('user_id', ctx.userId)
+            .order('entry_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(args.limit || 20)
+
+          if (args.start_date) q = q.gte('entry_date', args.start_date)
+          if (args.end_date) q = q.lte('entry_date', args.end_date)
+          if (args.mood) q = q.eq('mood', args.mood)
+          if (args.tag) q = q.contains('tags', [args.tag])
+
+          const { data, error } = await q
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+
+          const needle = args.query?.trim().toLocaleLowerCase('tr-TR')
+          const entries = (data || []).filter((e) =>
+            needle ? `${e.title} ${e.content}`.toLocaleLowerCase('tr-TR').includes(needle) : true
+          )
+
+          return { result: mcpOk({ count: entries.length, entries }) }
+        }
+      )
+  )
+
+  server.registerTool(
+    'get_financial_overview',
+    {
+      title: 'Finansal Genel Bakış',
+      description:
+        'Hesaplar, kredi kartları, açık borç/alacaklar, bekleyen taksitler, abonelikler, gelir kalemleri ve yatırım portföy özetini döner.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'get_financial_overview', scope: 'read', entityType: 'finance_overview' },
+        async () => {
+          const uid = ctx.userId
+          const [accountsRes, cardsRes, debtsRes, installmentsRes, subsRes, incomesRes, investmentsRes] =
+            await Promise.all([
+              ctx.supabase.from('accounts').select('*').eq('user_id', uid).order('name', { ascending: true }),
+              ctx.supabase.from('credit_cards').select('*').eq('user_id', uid).order('card_name', { ascending: true }),
+              ctx.supabase.from('debts').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+              ctx.supabase
+                .from('debt_installments')
+                .select('*')
+                .eq('user_id', uid)
+                .eq('status', 'Bekliyor')
+                .order('due_date', { ascending: true }),
+              ctx.supabase.from('subscriptions').select('*').eq('user_id', uid).order('service', { ascending: true }),
+              ctx.supabase.from('incomes').select('*').eq('user_id', uid).order('title', { ascending: true }),
+              ctx.supabase.from('investments').select('*').eq('user_id', uid).order('name', { ascending: true }),
+            ])
+
+          const accounts = accountsRes.data || []
+          const cards = cardsRes.data || []
+          const debts = debtsRes.data || []
+          const investments = investmentsRes.data || []
+
+          return {
+            result: mcpOk({
+              net_worth: calculateNetWorth(accounts, debts, cards, investments),
+              portfolio_metrics: calculatePortfolioMetrics(investments),
+              accounts,
+              credit_cards: cards,
+              debts,
+              pending_debt_installments: installmentsRes.data || [],
+              subscriptions: subsRes.data || [],
+              incomes: incomesRes.data || [],
+              investments,
+            }),
+          }
+        }
+      )
+  )
+}
