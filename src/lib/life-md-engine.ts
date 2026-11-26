@@ -3,12 +3,19 @@ import { formatCurrency } from '@/lib/utils'
 import {
   calculateSubscriptionEquivalent,
   calculateIncomeMetrics,
+  calculateScopedNetWorth,
   normalizeSubscriptionPeriod,
+  type EntityScope,
 } from '@/lib/finance-engine'
+
+function formatWithScopeTag(text: string, scope?: EntityScope | string | null): string {
+  if (scope === 'startup') return `${text} [Startup]`
+  if (scope === 'shared') return `${text} [Ortak]`
+  return text
+}
 
 export interface LifeMdSectionOptions {
   executiveSummary?: boolean
-  dreamsAndGoals?: boolean
   projectsAndIdeas?: boolean
   projectAndIdeaDocs?: boolean
   routinesAndAgenda?: boolean
@@ -286,7 +293,6 @@ export function extractActiveCardInstallments(
 
 const DEFAULT_SECTIONS: Required<LifeMdSectionOptions> = {
   executiveSummary: true,
-  dreamsAndGoals: true,
   projectsAndIdeas: true,
   projectAndIdeaDocs: true,
   routinesAndAgenda: true,
@@ -295,33 +301,11 @@ const DEFAULT_SECTIONS: Required<LifeMdSectionOptions> = {
   transactions: true,
 }
 
-const DREAM_HORIZON_MAP: Record<string, string> = {
-  horizon_1y: '1 Yıl',
-  horizon_1_3y: '1-3 Yıl',
-  horizon_3_5y: '3-5 Yıl',
-  horizon_lifetime: 'Yaşam Boyu',
-}
-
-const DREAM_STATUS_MAP: Record<string, string> = {
-  active: 'Aktif',
-  incubating: 'Kuluçkada',
-  achieved: 'Başarıldı',
-  archived: 'Arşiv',
-}
-
 const PROJECT_TYPE_MAP: Record<string, string> = {
   saas: 'SaaS',
   workplace: 'İş Yeri',
   client: 'Müşteri',
   internal: 'Dahili',
-}
-
-const IDEA_STATUS_MAP: Record<string, string> = {
-  inbox: 'Gelen Kutusu',
-  maybe: 'Düşüncede / Belki',
-  decided: 'Karar Verildi',
-  killed: 'Vazgeçildi',
-  promoted: 'Projeye Terfi Etti',
 }
 
 const ROUTINE_TIME_BLOCK_MAP: Record<string, string> = {
@@ -392,7 +376,6 @@ export function generateLifeMarkdown(
   const projectMap = new Map((data.projects || []).map((p) => [p.id, p]))
   const accountMap = new Map((data.accounts || []).map((a) => [a.id, a]))
   const cardMap = new Map((data.credit_cards || []).map((c) => [c.id, c]))
-  const dreamMap = new Map((data.dreams || []).map((d) => [d.id, d]))
   const debtMap = new Map((data.debts || []).map((d) => [d.id, d]))
   const routineMap = new Map((data.routines || []).map((r) => [r.id, r]))
 
@@ -408,7 +391,6 @@ export function generateLifeMarkdown(
     const lastFour = c.last_four && !alreadyHasLastFour ? ` (**** ${c.last_four})` : ''
     return `${bankPrefix}${cardName}${lastFour}`
   }
-  const resolveDream = (id?: string | null) => (id ? dreamMap.get(id)?.title || '-' : '-')
   const resolveDebt = (id?: string | null) => {
     if (!id) return '-'
     const d = debtMap.get(id)
@@ -425,11 +407,10 @@ export function generateLifeMarkdown(
   lines.push('# 🧭 PUSULA — Kişisel Yaşam ve Finans Bağlamı (life.md)')
   lines.push('')
   lines.push('> Bu belge Pusula kişisel yönetim sisteminden otomatik olarak üretilmiştir.')
-  lines.push('> Kullanıcının hedefleri, projeleri, alışkanlıkları ve finansal durumu hakkında güncel bağlam sağlar.')
+  lines.push('> Kullanıcının projeleri, alışkanlıkları, günlük notları ve finansal durumu hakkında güncel bağlam sağlar.')
   lines.push('> AI asistanının bu verileri referans alarak kişiselleştirilmiş tavsiyeler, analizler ve planlamalar sunması amaçlanmıştır.')
   lines.push('>')
   lines.push(`> 📅 **Oluşturulma Tarihi:** ${nowStr}`)
-  lines.push('> 🔒 **Gizlilik Güvencesi:** Hassas kimlik doğrulama bilgileri (şifreler, PIN kodları, gizli anahtarlar) bu belgeden **kesin olarak hariç tutulmuştur**.')
   lines.push('')
 
   if (options?.customPreamble && options.customPreamble.trim()) {
@@ -463,6 +444,19 @@ export function generateLifeMarkdown(
 
     const liquidNetWorth = totalBankBalance + totalInvestmentValue - (totalCardDebt + openDebts)
     const netWorth = liquidNetWorth + openReceivables
+    const hasNonPersonalScope =
+      (data.accounts || []).some((a) => a.entity_scope && a.entity_scope !== 'personal') ||
+      (data.credit_cards || []).some((c) => c.entity_scope && c.entity_scope !== 'personal') ||
+      (data.debts || []).some((d) => d.entity_scope && d.entity_scope !== 'personal') ||
+      (data.investments || []).some((i) => i.entity_scope && i.entity_scope !== 'personal')
+    const scopedNetWorth = hasNonPersonalScope
+      ? calculateScopedNetWorth(
+          data.accounts || [],
+          data.debts || [],
+          data.credit_cards || [],
+          data.investments || []
+        )
+      : null
 
     // Finansman & Faiz Kaybı (Faiz, KKDF, BSMV vb.)
     const financingTxs = (data.transactions || []).filter(
@@ -503,7 +497,6 @@ export function generateLifeMarkdown(
     const activeProjectsCount = (data.projects || []).filter(
       (p) => p.status === 'Canlı' || p.status === 'Geliştirmede'
     ).length
-    const activeDreamsCount = (data.dreams || []).filter((d) => d.status === 'active').length
     const activeRoutinesCount = (data.routines || []).filter((r) => r.is_active).length
 
     lines.push('## 1. Yönetici Özeti (Genel Durum)')
@@ -518,6 +511,13 @@ export function generateLifeMarkdown(
     lines.push(`| **Açık Borçlar (Kişi/Kurum)** | ${formatCurrency(openDebts)} | Ödenmesi gereken borçlar |`)
     lines.push(`| **Anlık Likit Net Durum (Alacaklar Hariç)** | **${formatCurrency(liquidNetWorth)}** | *(Nakit + Yatırım) - (Kart Borcu + Borçlar)* |`)
     lines.push(`| **Toplam Net Varlık (Alacaklar Dahil)** | **${formatCurrency(netWorth)}** | *(Likit Net Durum + Açık Alacaklar)* |`)
+    if (scopedNetWorth) {
+      lines.push(`| **Kişisel Net Varlık** | ${formatCurrency(scopedNetWorth.personal.netWorth)} | Kişisel kapsamlı varlık ve borç dengesi |`)
+      lines.push(`| **Startup Net Varlık** | ${formatCurrency(scopedNetWorth.startup.netWorth)} | Startup kapsamlı varlık ve borç dengesi |`)
+      if (scopedNetWorth.shared.netWorth !== 0 || scopedNetWorth.shared.totalCash !== 0 || scopedNetWorth.shared.totalDebt !== 0) {
+        lines.push(`| **Ortak Net Varlık** | ${formatCurrency(scopedNetWorth.shared.netWorth)} | Ortak kapsamlı varlık ve borç dengesi |`)
+      }
+    }
     lines.push(`| **Finansman & Faiz Kaybı** | ${formatCurrency(totalFinancingLoss)} | ${financingTxs.length} işlem (Faiz, KKDF, BSMV) |`)
     if (activeInstallmentsMonthlyLoad > 0) {
       lines.push(`| **Devam Eden Kart Taksit Yükü (Gelecek Ay)** | ${formatCurrency(activeInstallmentsMonthlyLoad)} | ${activeCardInstallments.length} aktif taksit |`)
@@ -527,9 +527,8 @@ export function generateLifeMarkdown(
     lines.push('')
 
     lines.push('### 📊 Yaşam ve Üretkenlik Envanteri')
-    lines.push(`- **Aktif Projeler:** ${activeProjectsCount} aktif (Toplam: ${(data.projects || []).length})`)
-    lines.push(`- **Vizyon & Hayaller:** ${activeDreamsCount} aktif hedef (Toplam: ${(data.dreams || []).length})`)
-    lines.push(`- **Fikir Havuzu:** ${(data.ideas || []).length} kayıtlı fikir`)
+    const ideaProjectsCount = (data.projects || []).filter((p) => p.status === 'Fikir').length
+    lines.push(`- **Aktif Projeler:** ${activeProjectsCount} aktif (${ideaProjectsCount} fikir, Toplam: ${(data.projects || []).length})`)
     lines.push(`- **Rutinler:** ${activeRoutinesCount} aktif rutin (Toplam: ${(data.routines || []).length})`)
     lines.push(`- **Seyir Defteri (Günlük):** ${(data.journal_entries || []).length} kayıt`)
     lines.push('')
@@ -537,96 +536,12 @@ export function generateLifeMarkdown(
     lines.push('')
   }
 
-  // 4. Bölüm 2: Vizyon, Hedefler & Hayaller (Dreams)
-  if (sections.dreamsAndGoals) {
-    const dreams = data.dreams || []
-    sectionCounts.dreams = dreams.length
-    lines.push('## 2. Vizyon, Hedefler & Hayaller (Dreams)')
-    lines.push('')
-    if (dreams.length === 0) {
-      lines.push('*Kayıtlı hedef veya hayal bulunmuyor.*')
-    } else {
-      lines.push('| Hedef / Hayal | Kategori | Ufuk | Hedef Yıl | Durum | Persona | Motivasyon (Neden?) | Sıradaki Odak / Başarı Notu |')
-      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
-      for (const d of dreams) {
-        const horizon = DREAM_HORIZON_MAP[d.horizon] || d.horizon
-        const status = DREAM_STATUS_MAP[d.status] || d.status
-        const titleWithDesc = d.description && d.description.trim()
-          ? `${d.title} — ${d.description.trim()}`
-          : d.title
-
-        let nextFocusOrAchieved = '-'
-        if (d.status === 'achieved') {
-          const dateStr = d.achieved_at ? `[${d.achieved_at.slice(0, 10)}] ` : ''
-          nextFocusOrAchieved = d.achieved_note ? `${dateStr}Başarı Notu: ${d.achieved_note}` : `${dateStr}Tamamlandı`
-        } else if (d.next_focus_note) {
-          nextFocusOrAchieved = d.next_focus_note
-        }
-
-        lines.push(
-          `| ${cleanCell(titleWithDesc)} | ${cleanCell(d.category)} | ${cleanCell(horizon)} | ${cleanCell(d.target_year)} | ${cleanCell(status)} | ${cleanCell(d.identity_persona)} | ${cleanCell(d.motivation_why)} | ${cleanCell(nextFocusOrAchieved)} |`
-        )
-      }
-    }
-    lines.push('')
-
-    // Persona & Kimlik Karnesi (Identity Persona Özeti)
-    const personaSet = new Set<string>()
-    for (const d of dreams) {
-      if (d.identity_persona && d.identity_persona.trim()) {
-        personaSet.add(d.identity_persona.trim())
-      }
-    }
-    for (const r of data.routines || []) {
-      if (r.identity_persona && r.identity_persona.trim()) {
-        personaSet.add(r.identity_persona.trim())
-      }
-    }
-
-    if (personaSet.size > 0) {
-      lines.push('### 🎭 Kimlik Personaları Özeti')
-      lines.push('| Persona | Aktif Hedef Sayısı | Aktif Rutin Sayısı | Odak Alanları |')
-      lines.push('| :--- | :--- | :--- | :--- |')
-      const sortedPersonas = Array.from(personaSet).sort()
-      for (const persona of sortedPersonas) {
-        const personaDreams = dreams.filter(
-          (d) => (d.identity_persona || '').trim() === persona && d.status === 'active'
-        )
-        const personaRoutines = (data.routines || []).filter(
-          (r) => (r.identity_persona || '').trim() === persona && r.is_active
-        )
-        const categories = Array.from(
-          new Set(
-            [
-              ...dreams
-                .filter((d) => (d.identity_persona || '').trim() === persona && d.category)
-                .map((d) => d.category!.trim()),
-              ...personaRoutines
-                .map((r) => (r.dream_id ? dreamMap.get(r.dream_id)?.category?.trim() : null))
-                .filter(Boolean) as string[],
-            ].filter(Boolean)
-          )
-        )
-        const focusAreas = categories.length > 0 ? categories.join(', ') : '-'
-        lines.push(
-          `| ${cleanCell(persona)} | ${personaDreams.length} hedef | ${personaRoutines.length} rutin | ${cleanCell(focusAreas)} |`
-        )
-      }
-      lines.push('')
-    }
-
-    lines.push('---')
-    lines.push('')
-  }
-
-  // 5. Bölüm 3: Çalışma: Projeler & Fikirler
+  // 4. Bölüm 2: Çalışma: Projeler & Fikirler
   if (sections.projectsAndIdeas) {
     const projects = data.projects || []
-    const ideas = data.ideas || []
     sectionCounts.projects = projects.length
-    sectionCounts.ideas = ideas.length
 
-    lines.push('## 3. Çalışma: Projeler & Fikirler')
+    lines.push('## 2. Çalışma: Projeler & Fikirler')
     lines.push('')
     lines.push('### 🚀 Projeler')
     if (projects.length === 0) {
@@ -663,38 +578,6 @@ export function generateLifeMarkdown(
       }
     }
     lines.push('')
-
-    lines.push('### 💡 Fikir Havuzu')
-    if (ideas.length === 0) {
-      lines.push('*Kayıtlı fikir bulunmuyor.*')
-    } else {
-      lines.push('| Fikir | Durum | Puan | Etiketler | Terfi Edilen Proje | Açıklama |')
-      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |')
-      for (const idea of ideas) {
-        const status = IDEA_STATUS_MAP[idea.status] || idea.status
-        const score = idea.score !== null && idea.score !== undefined ? `${idea.score}/10` : '-'
-        const tags = Array.isArray(idea.tags) && idea.tags.length > 0 ? idea.tags.join(', ') : '-'
-        const promoted = resolveProject(idea.promoted_project_id)
-
-        lines.push(
-          `| ${cleanCell(idea.title)} | ${cleanCell(status)} | ${cleanCell(score)} | ${cleanCell(tags)} | ${cleanCell(promoted)} | ${summarizeInline(idea.description)} |`
-        )
-      }
-
-      if (sections.projectAndIdeaDocs) {
-        const detailedIdeas = ideas.filter((idea) => hasDetailedDoc(idea.description))
-        if (detailedIdeas.length > 0) {
-          lines.push('')
-          for (const idea of detailedIdeas) {
-            lines.push(`#### 📁 ${idea.title} — Detaylı Dokümantasyon`)
-            lines.push('')
-            lines.push(cleanMultiLine(idea.description, 5))
-            lines.push('')
-          }
-        }
-      }
-    }
-    lines.push('')
     lines.push('---')
     lines.push('')
   }
@@ -709,14 +592,14 @@ export function generateLifeMarkdown(
     sectionCounts.routine_logs = routineLogs.length
     sectionCounts.agenda_items = agendaItems.length
 
-    lines.push('## 4. Günlük Yaşam: Rutinler & Ajanda')
+    lines.push('## 3. Günlük Yaşam: Rutinler & Ajanda')
     lines.push('')
     lines.push('### 🔄 Rutinler & Alışkanlıklar')
     if (routines.length === 0) {
       lines.push('*Kayıtlı rutin bulunmuyor.*')
     } else {
-      lines.push('| Rutin | Persona | Zaman Bloğu | Sıklık | Hedef Süre | Min. Efektif Doz | Bağlı Hayal | Durum | Tamamlanma İstatistiği |')
-      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
+      lines.push('| Rutin | Persona | Zaman Bloğu | Sıklık | Hedef Süre | Min. Efektif Doz | Durum | Tamamlanma İstatistiği |')
+      lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
       for (const r of routines) {
         const tb = ROUTINE_TIME_BLOCK_MAP[r.time_block] || r.time_block
         let freq = ROUTINE_FREQ_MAP[r.frequency] || r.frequency
@@ -725,7 +608,6 @@ export function generateLifeMarkdown(
           freq = `${freq} (${daysStr})`
         }
         const dur = r.target_duration_minutes ? `${r.target_duration_minutes} dk` : '-'
-        const dream = resolveDream(r.dream_id)
         const status = r.is_active ? 'Aktif' : 'Pasif'
 
         // Log istatistikleri
@@ -738,7 +620,7 @@ export function generateLifeMarkdown(
           : 'Henüz kayıt yok'
 
         lines.push(
-          `| ${cleanCell(r.title)} | ${cleanCell(r.identity_persona)} | ${cleanCell(tb)} | ${cleanCell(freq)} | ${cleanCell(dur)} | ${cleanCell(r.minimum_effective_dose)} | ${cleanCell(dream)} | ${cleanCell(status)} | ${cleanCell(statSummary)} |`
+          `| ${cleanCell(r.title)} | ${cleanCell(r.identity_persona)} | ${cleanCell(tb)} | ${cleanCell(freq)} | ${cleanCell(dur)} | ${cleanCell(r.minimum_effective_dose)} | ${cleanCell(status)} | ${cleanCell(statSummary)} |`
         )
       }
     }
@@ -788,11 +670,11 @@ export function generateLifeMarkdown(
     lines.push('')
   }
 
-  // 7. Bölüm 5: Seyir Defteri / Günlük (journal_entries)
+  // 6. Bölüm 4: Seyir Defteri / Günlük (journal_entries)
   if (sections.journal) {
     const journals = data.journal_entries || []
     sectionCounts.journal_entries = journals.length
-    lines.push('## 5. Seyir Defteri / Günlük')
+    lines.push('## 4. Seyir Defteri / Günlük')
     lines.push('')
     if (journals.length === 0) {
       lines.push('*Kayıtlı günlük girişi bulunmuyor.*')
@@ -817,7 +699,7 @@ export function generateLifeMarkdown(
     }
   }
 
-  // 8. Bölüm 6: Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler
+  // 7. Bölüm 5: Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler
   if (sections.financialOverview) {
     const accounts = data.accounts || []
     const investments = data.investments || []
@@ -839,7 +721,7 @@ export function generateLifeMarkdown(
     sectionCounts.subscriptions = subs.length
     sectionCounts.merchant_mappings = mappings.length
 
-    lines.push('## 6. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
+    lines.push('## 5. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
     lines.push('')
 
     // 6.1 Banka & Kasa Hesapları
@@ -851,7 +733,7 @@ export function generateLifeMarkdown(
       lines.push('| :--- | :--- | :--- | :--- | :--- |')
       for (const acc of accounts) {
         lines.push(
-          `| ${cleanCell(acc.name)} | ${cleanCell(acc.type)} | ${cleanCell(formatCurrency(acc.balance))} | ${cleanCell(acc.balance_as_of)} | ${cleanCell(acc.note)} |`
+          `| ${cleanCell(formatWithScopeTag(acc.name, acc.entity_scope))} | ${cleanCell(acc.type)} | ${cleanCell(formatCurrency(acc.balance))} | ${cleanCell(acc.balance_as_of)} | ${cleanCell(acc.note)} |`
         )
       }
     }
@@ -875,7 +757,7 @@ export function generateLifeMarkdown(
         }
 
         lines.push(
-          `| ${cleanCell(inv.name)} | ${cleanCell(inv.symbol)} | ${cleanCell(inv.category)} | ${cleanCell(inv.institution)} | ${cleanCell(inv.quantity)} | ${cleanCell(formatCurrency(inv.unit_cost, inv.currency))} | ${cleanCell(formatCurrency(inv.current_price, inv.currency))} | ${cleanCell(formatCurrency(totalVal, inv.currency))} | ${cleanCell(plPct)} | ${cleanCell(inv.note)} |`
+          `| ${cleanCell(formatWithScopeTag(inv.name, inv.entity_scope))} | ${cleanCell(inv.symbol)} | ${cleanCell(inv.category)} | ${cleanCell(inv.institution)} | ${cleanCell(inv.quantity)} | ${cleanCell(formatCurrency(inv.unit_cost, inv.currency))} | ${cleanCell(formatCurrency(inv.current_price, inv.currency))} | ${cleanCell(formatCurrency(totalVal, inv.currency))} | ${cleanCell(plPct)} | ${cleanCell(inv.note)} |`
         )
       }
     }
@@ -891,7 +773,7 @@ export function generateLifeMarkdown(
       for (const card of cards) {
         const feesStr = card.interest_fees ? formatCurrency(card.interest_fees) : '-'
         lines.push(
-          `| ${cleanCell(card.bank)} | ${cleanCell(card.card_name)} | ${cleanCell(card.last_four ? `**** ${card.last_four}` : '-')} | ${cleanCell(formatCurrency(card.current_debt))} | ${cleanCell(formatCurrency(card.statement_debt))} | ${cleanCell(formatCurrency(card.minimum_payment))} | ${cleanCell(feesStr)} | ${cleanCell(card.statement_date)} | ${cleanCell(card.due_date)} | ${cleanCell(card.status_note)} |`
+          `| ${cleanCell(card.bank)} | ${cleanCell(formatWithScopeTag(card.card_name, card.entity_scope))} | ${cleanCell(card.last_four ? `**** ${card.last_four}` : '-')} | ${cleanCell(formatCurrency(card.current_debt))} | ${cleanCell(formatCurrency(card.statement_debt))} | ${cleanCell(formatCurrency(card.minimum_payment))} | ${cleanCell(feesStr)} | ${cleanCell(card.statement_date)} | ${cleanCell(card.due_date)} | ${cleanCell(card.status_note)} |`
         )
       }
     }
@@ -934,7 +816,7 @@ export function generateLifeMarkdown(
       lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
       for (const d of debts) {
         lines.push(
-          `| ${cleanCell(d.type)} | ${cleanCell(d.person_or_entity)} | ${cleanCell(d.category)} | ${cleanCell(formatCurrency(d.principal))} | ${cleanCell(formatCurrency(d.past_payments))} | ${cleanCell(formatCurrency(d.remaining))} | ${cleanCell(d.status)} | ${cleanCell(d.description)} |`
+          `| ${cleanCell(d.type)} | ${cleanCell(formatWithScopeTag(d.person_or_entity, d.entity_scope))} | ${cleanCell(d.category)} | ${cleanCell(formatCurrency(d.principal))} | ${cleanCell(formatCurrency(d.past_payments))} | ${cleanCell(formatCurrency(d.remaining))} | ${cleanCell(d.status)} | ${cleanCell(d.description)} |`
         )
       }
     }
@@ -964,7 +846,7 @@ export function generateLifeMarkdown(
       for (const inc of incomes) {
         const payday = inc.payday ? `Ayın ${inc.payday}. günü` : '-'
         lines.push(
-          `| ${cleanCell(inc.title)} | ${cleanCell(inc.category)} | ${cleanCell(inc.income_type)} | ${cleanCell(formatCurrency(inc.amount, inc.currency))} | ${cleanCell(inc.period)} | ${cleanCell(payday)} | ${cleanCell(inc.status)} | ${cleanCell(inc.note)} |`
+          `| ${cleanCell(formatWithScopeTag(inc.title, inc.entity_scope))} | ${cleanCell(inc.category)} | ${cleanCell(inc.income_type)} | ${cleanCell(formatCurrency(inc.amount, inc.currency))} | ${cleanCell(inc.period)} | ${cleanCell(payday)} | ${cleanCell(inc.status)} | ${cleanCell(inc.note)} |`
         )
       }
     }
@@ -981,7 +863,7 @@ export function generateLifeMarkdown(
         const cardOrMethod = sub.payment_method || '-'
         const eq = calculateSubscriptionEquivalent(sub.amount, sub.period, sub.currency)
         lines.push(
-          `| ${cleanCell(sub.service)} | ${cleanCell(sub.group_type)} | ${cleanCell(sub.model)} | ${cleanCell(formatCurrency(sub.amount, sub.currency))} | ${cleanCell(sub.period)} | ${cleanCell(formatCurrency(eq.monthly, sub.currency))} | ${cleanCell(sub.end_date)} | ${cleanCell(sub.strategic_tag)} | ${cleanCell(sub.decision)} | ${cleanCell(sub.status)} | ${cleanCell(cardOrMethod)} |`
+          `| ${cleanCell(formatWithScopeTag(sub.service, sub.entity_scope))} | ${cleanCell(sub.group_type)} | ${cleanCell(sub.model)} | ${cleanCell(formatCurrency(sub.amount, sub.currency))} | ${cleanCell(sub.period)} | ${cleanCell(formatCurrency(eq.monthly, sub.currency))} | ${cleanCell(sub.end_date)} | ${cleanCell(sub.strategic_tag)} | ${cleanCell(sub.decision)} | ${cleanCell(sub.status)} | ${cleanCell(cardOrMethod)} |`
         )
       }
     }
@@ -1004,11 +886,11 @@ export function generateLifeMarkdown(
     lines.push('')
   }
 
-  // 9. Bölüm 7: Hesap ve Kart Hareketleri (transactions)
+  // 8. Bölüm 6: Hesap ve Kart Hareketleri (transactions)
   if (sections.transactions) {
     const txs = data.transactions || []
     sectionCounts.transactions = txs.length
-    lines.push('## 7. Hesap ve Kart Hareketleri')
+    lines.push('## 6. Hesap ve Kart Hareketleri')
     lines.push('')
 
     if (txs.length === 0) {
@@ -1086,7 +968,7 @@ export function generateLifeMarkdown(
   const wordCount = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0
   const estimatedTokens = Math.ceil(charCount / 4)
 
-  // Dahil edilen kayıt sayısı (Kesinlikle credentials hariç)
+  // Dahil edilen kayıt sayısı
   const includedRecords = Object.values(sectionCounts).reduce((sum, count) => sum + count, 0)
 
   return {

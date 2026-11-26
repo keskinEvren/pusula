@@ -490,15 +490,63 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     await expect(db.query('select fn_unlink_transaction_from_investment_atomic($1,$2)', [userA, investmentTx])).rejects.toThrow()
   })
 
-  it('idea promotion is all-or-nothing and idempotent', async () => {
+  it('migration 037: merges ideas into projects(Fikir), drops ideas, and bridges project_id with ON DELETE SET NULL', async () => {
     await asUser(userA)
-    const idea='16161616-1616-4616-8616-161616161616'
-    await db.query(`insert into ideas(id,user_id,title,description) values($1,$2,'Atomic idea','Description')`,[idea,userA])
-    const first=await db.query<{result:any}>('select fn_promote_idea_to_project_atomic($1,$2,$3) result',[userA,idea,'atomic-idea'])
-    expect(first.rows[0].result.success).toBe(true)
-    const second=await db.query<{result:any}>('select fn_promote_idea_to_project_atomic($1,$2,$3) result',[userA,idea,'different-slug'])
-    expect(second.rows[0].result.already_promoted).toBe(true)
-    expect((await db.query('select count(*)::int count from projects where id=$1',[first.rows[0].result.project_id])).rows).toEqual([{count:1}])
+    const ideaProjId = '16161616-1616-4616-8616-161616161616'
+    const subProjId = '17171717-1717-4717-8717-171717171717'
+    const incRecId = '18181818-1818-4818-8818-181818181818'
+
+    // Legacy ideas table & promotion RPC are dropped
+    await expect(db.query('select * from ideas limit 1')).rejects.toThrow()
+    await expect(db.query('select fn_promote_idea_to_project_atomic($1,$2,$3)', [userA, ideaProjId, 'slug'])).rejects.toThrow()
+
+    // Projects accept Fikir status
+    await db.query(
+      `insert into projects(id,user_id,name,slug,status,project_type) values($1,$2,'Fikir Projesi','fikir-projesi','Fikir','saas')`,
+      [ideaProjId, userA]
+    )
+    expect((await db.query('select status from projects where id=$1', [ideaProjId])).rows).toEqual([{ status: 'Fikir' }])
+
+    // Expense & income atomics accept valid user-owned project_id and reject non-owned/missing project_id
+    const expOk = await db.query<{ result: { success: boolean; transaction_id: string } }>(
+      'select fn_record_expense_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) result',
+      [userA, '2026-11-26', 100, 'Proje Alan Adı', 'İş', 'Cloudflare', source, null, ideaProjId]
+    )
+    expect(expOk.rows[0].result.success).toBe(true)
+
+    const incOk = await db.query<{ result: { success: boolean; transaction_id: string } }>(
+      'select fn_record_income_atomic($1,$2,$3,$4,$5,$6,$7,$8) result',
+      [userA, '2026-11-26', 250, 'Proje Satışı', 'İş', 'Müşteri', source, ideaProjId]
+    )
+    expect(incOk.rows[0].result.success).toBe(true)
+
+    const foreignProject = '99999999-9999-4999-8999-999999999999'
+    const expBad = await db.query<{ result: { success: boolean } }>(
+      'select fn_record_expense_atomic($1,$2,$3,$4,$5,$6,$7,$8,$9) result',
+      [userA, '2026-11-26', 50, 'Hatalı Proje', 'İş', null, source, null, foreignProject]
+    )
+    expect(expBad.rows[0].result.success).toBe(false)
+
+    // Subscriptions & incomes store project_id
+    await db.query(
+      `insert into subscriptions(id,user_id,service,group_type,model,amount,currency,period,status,decision,project_id) values($1,$2,'Vercel','İş','Yazılım & SaaS',20,'USD','Aylık','Aktif','Devam',$3)`,
+      [subProjId, userA, ideaProjId]
+    )
+    await db.query(
+      `insert into incomes(id,user_id,title,category,amount,status,income_type,period,currency,project_id) values($1,$2,'SaaS Geliri','Freelance & Danışmanlık',2000,'Aktif','Sabit','Aylık','TRY',$3)`,
+      [incRecId, userA, ideaProjId]
+    )
+
+    // Deleting project sets project_id = NULL everywhere without mutating account balance
+    const balBefore = await db.query('select balance from accounts where id=$1', [source])
+    await db.query('delete from projects where id=$1', [ideaProjId])
+    const balAfter = await db.query('select balance from accounts where id=$1', [source])
+    expect(balAfter.rows).toEqual(balBefore.rows)
+
+    expect((await db.query('select project_id from transactions where id=$1', [expOk.rows[0].result.transaction_id])).rows).toEqual([{ project_id: null }])
+    expect((await db.query('select project_id from transactions where id=$1', [incOk.rows[0].result.transaction_id])).rows).toEqual([{ project_id: null }])
+    expect((await db.query('select project_id from subscriptions where id=$1', [subProjId])).rows).toEqual([{ project_id: null }])
+    expect((await db.query('select project_id from incomes where id=$1', [incRecId])).rows).toEqual([{ project_id: null }])
   })
 
   it('vault replace rolls cleanup back when any restored row is invalid', async () => {
@@ -630,7 +678,6 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
       merchant_mappings: [],
       investments: [],
       projects: [],
-      ideas: [],
       agenda_items: [],
       dreams: [],
       routines: [],
@@ -651,50 +698,79 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     expect(restoredInst.rows).toEqual([{ installment_no: 1, amount: '500.00' }])
   })
 
-  it('notification triggers schema: isolates push_subscriptions and preferences across users', async () => {
-    // 1. User A inserts push subscription and preferences
+  it('migration 036: drops deprecated tables/columns, enforces entity_scope, and restores scoped & legacy backups', async () => {
     await asUser(userA)
-    const endpointA = 'https://fcm.googleapis.com/fcm/send/device-user-a'
+
+    // 1. Deprecated tables and columns must be dropped
+    for (const tbl of ['dreams', 'credentials', 'push_subscriptions', 'notification_preferences']) {
+      await expect(db.query(`select 1 from public.${tbl} limit 1`)).rejects.toThrow()
+    }
+    await expect(db.query('select dream_id from public.routines limit 1')).rejects.toThrow()
+
+    // 2. entity_scope defaults to 'personal' and rejects invalid scopes across all 6 tables
+    const accScopeId = '34343434-3434-4343-8343-343434343434'
     await db.query(
-      `insert into push_subscriptions(user_id, endpoint, p256dh, auth, user_agent)
-       values ($1, $2, 'key-a', 'auth-a', 'Chrome')`,
-      [userA, endpointA]
+      'insert into public.accounts(id, user_id, name, balance) values ($1, $2, $3, $4)',
+      [accScopeId, userA, 'Default Scope Acc', 100]
     )
+    const accRow = await db.query<{ entity_scope: string }>(
+      'select entity_scope from public.accounts where id = $1',
+      [accScopeId]
+    )
+    expect(accRow.rows).toEqual([{ entity_scope: 'personal' }])
+
+    await expect(
+      db.query(
+        `insert into public.accounts(user_id, name, entity_scope) values ($1, 'Bad Scope', 'invalid_scope')`,
+        [userA]
+      )
+    ).rejects.toThrow()
+
+    const cardScopeId = '35353535-3535-4353-8353-353535353535'
     await db.query(
-      `insert into notification_preferences(user_id, email, morning_enabled, evening_enabled, weekly_finance_enabled)
-       values ($1, 'user-a@example.com', true, true, true)`,
-      [userA]
+      `insert into public.credit_cards(id, user_id, bank, card_name, entity_scope) values ($1, $2, 'Enpara', 'Startup Kart', 'startup')`,
+      [cardScopeId, userA]
     )
+    expect((await db.query('select entity_scope from public.credit_cards where id=$1', [cardScopeId])).rows)
+      .toEqual([{ entity_scope: 'startup' }])
 
-    // User A can read own subscription and preferences
-    const subsA = await db.query('select endpoint from push_subscriptions')
-    expect(subsA.rows).toEqual([{ endpoint: endpointA }])
-    const prefsA = await db.query('select email from notification_preferences')
-    expect(prefsA.rows).toEqual([{ email: 'user-a@example.com' }])
+    const invScopeId = '36363636-3636-4363-8363-363636363636'
+    await db.query(
+      `insert into public.investments(id, user_id, name, category, quantity, unit_cost, current_price, entity_scope)
+       values ($1, $2, 'Ortak Fon', 'Yatırım Fonu (TEFAS)', 10, 100, 110, 'shared')`,
+      [invScopeId, userA]
+    )
+    expect((await db.query('select entity_scope from public.investments where id=$1', [invScopeId])).rows)
+      .toEqual([{ entity_scope: 'shared' }])
 
-    // 2. User B cannot read, update, or delete User A's push subscriptions or preferences
-    await asUser(userB)
-    const subsB = await db.query('select endpoint from push_subscriptions')
-    expect(subsB.rows).toEqual([])
-    const prefsB = await db.query('select email from notification_preferences')
-    expect(prefsB.rows).toEqual([])
-
-    // User B cannot delete User A's subscription
-    await db.query('delete from push_subscriptions where endpoint = $1', [endpointA])
-    // User B cannot update User A's preferences
-    await db.query(`update notification_preferences set email = 'hacked@example.com' where user_id = $1`, [userA])
-
-    // 3. User A's data remains untouched
-    await asUser(userA)
-    const checkSubs = await db.query('select endpoint from push_subscriptions')
-    expect(checkSubs.rows).toEqual([{ endpoint: endpointA }])
-    const checkPrefs = await db.query('select email, last_morning_sent_date from notification_preferences')
-    expect(checkPrefs.rows).toEqual([{ email: 'user-a@example.com', last_morning_sent_date: null }])
-
-    // Update idempotency field works for owner
-    await db.query(`update notification_preferences set last_morning_sent_date = '2026-10-16' where user_id = $1`, [userA])
-    const updatedPrefs = await db.query('select last_morning_sent_date from notification_preferences where user_id = $1', [userA])
-    expect(updatedPrefs.rows).toEqual([{ last_morning_sent_date: '2026-10-16' }])
+    // 3. fn_restore_vault_replace_atomic restores explicit 'startup' scope and normalizes missing scope
+    const scopedBackup = {
+      accounts: [{ id: source, user_id: userA, name: 'Main Account', balance: 1000, entity_scope: 'startup', created_at: '2026-10-29T00:00:00Z', updated_at: '2026-10-29T00:00:00Z' }],
+      credit_cards: [],
+      transactions: [],
+      debts: [],
+      debt_installments: [],
+      subscriptions: [{ id: '37373737-3737-4373-8373-373737373737', user_id: userA, service: 'Vercel Pro', group_type: 'İş', model: 'Yazılım & SaaS', amount: 20, currency: 'USD', period: 'Aylık', status: 'Aktif', decision: 'Devam', created_at: '2026-10-29T00:00:00Z', updated_at: '2026-10-29T00:00:00Z' }],
+      incomes: [],
+      statement_imports: [],
+      merchant_mappings: [],
+      investments: [],
+      projects: [],
+      agenda_items: [],
+      routines: [],
+      routine_logs: [],
+      journal_entries: [],
+      card_statements: [],
+    }
+    const scopedRes = await db.query<{ result: { success: boolean } }>(
+      'select fn_restore_vault_replace_atomic($1::jsonb) as result',
+      [JSON.stringify(scopedBackup)]
+    )
+    expect(scopedRes.rows[0].result.success).toBe(true)
+    expect((await db.query('select entity_scope from public.accounts where id=$1', [source])).rows)
+      .toEqual([{ entity_scope: 'startup' }])
+    expect((await db.query('select entity_scope from public.subscriptions where id=$1', ['37373737-3737-4373-8373-373737373737'])).rows)
+      .toEqual([{ entity_scope: 'startup' }])
   })
 
   it('migration 031: accounts table supports yield, rate, withholdings, reserve, and maturity columns', async () => {

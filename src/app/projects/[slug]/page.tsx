@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, use } from 'react'
+import { useEffect, useState, useMemo, use } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -21,9 +21,13 @@ import {
   Trash2,
   Target,
   Check,
+  TrendingUp,
+  TrendingDown,
+  Repeat,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { formatCurrency, formatDate, slugify } from '@/lib/utils'
+import { formatCurrency, formatDate, slugify, cn } from '@/lib/utils'
+import { calculateProjectFinanceSummary } from '@/lib/finance-engine'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -35,7 +39,7 @@ import { PageHeader } from '@/components/layout/page-header'
 import { MarkdownEditor } from '@/components/markdown'
 import { useToast } from '@/lib/toast-context'
 import { formatMinutesHours } from '@/lib/timer-context'
-import type { Project, AgendaItem } from '@/types/database'
+import type { Project, AgendaItem, Transaction, Subscription, Income } from '@/types/database'
 
 export default function ProjectDetailPage({
   params,
@@ -51,6 +55,10 @@ export default function ProjectDetailPage({
   const [markdownDoc, setMarkdownDoc] = useState<string>('')
   const [savingDoc, setSavingDoc] = useState(false)
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([])
+  const [linkedTransactions, setLinkedTransactions] = useState<Transaction[]>([])
+  const [linkedSubscriptions, setLinkedSubscriptions] = useState<Subscription[]>([])
+  const [linkedIncomes, setLinkedIncomes] = useState<Income[]>([])
+  const [marketRates, setMarketRates] = useState<Record<string, number>>({ USD: 35.0, EUR: 38.0 })
   const [loading, setLoading] = useState(true)
 
   const [submitting, setSubmitting] = useState(false)
@@ -78,6 +86,14 @@ export default function ProjectDetailPage({
 
   useEffect(() => {
     loadProjectData()
+    fetch('/api/market-prices')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.baseRates && typeof data.baseRates === 'object') {
+          setMarketRates((prev) => ({ ...prev, ...data.baseRates }))
+        }
+      })
+      .catch(() => {})
   }, [slug])
 
   async function loadProjectData() {
@@ -97,13 +113,33 @@ export default function ProjectDetailPage({
         const savedDraft = typeof window !== 'undefined' ? localStorage.getItem(`pusula_project_doc_${slug}`) : null
         setMarkdownDoc(savedDraft !== null ? savedDraft : (pData.description || ''))
 
-        const { data: agendaData } = await supabase
-          .from('agenda_items')
-          .select('*')
-          .eq('project_id', pData.id)
-          .order('plan_date', { ascending: false, nullsFirst: false })
-          .order('created_at', { ascending: false })
+        const [agendaRes, txRes, subRes, incRes] = await Promise.all([
+          supabase
+            .from('agenda_items')
+            .select('*')
+            .eq('project_id', pData.id)
+            .order('plan_date', { ascending: false, nullsFirst: false })
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('transactions')
+            .select('*')
+            .eq('project_id', pData.id)
+            .order('date', { ascending: false }),
+          supabase
+            .from('subscriptions')
+            .select('*')
+            .eq('project_id', pData.id),
+          supabase
+            .from('incomes')
+            .select('*')
+            .eq('project_id', pData.id),
+        ])
 
+        setLinkedTransactions(txRes.data || [])
+        setLinkedSubscriptions(subRes.data || [])
+        setLinkedIncomes(incRes.data || [])
+
+        const agendaData = agendaRes.data
         if (agendaData && agendaData.length > 0) {
           setAgendaItems(agendaData)
         } else {
@@ -165,8 +201,7 @@ export default function ProjectDetailPage({
 
   const handleOpenProjectEdit = () => {
     if (!project) return
-    const pType = (project.project_type ||
-      ((project.slug + ' ' + project.name).toLowerCase().includes('sarioglu') ? 'client' : 'saas')) as NonNullable<Project['project_type']>
+    const pType = (project.project_type || 'saas') as NonNullable<Project['project_type']>
 
     setProjectEditForm({
       name: project.name,
@@ -216,6 +251,20 @@ export default function ProjectDetailPage({
       const supabase = createClient()
       const finalSlug = slugify(projectEditForm.slug || projectEditForm.name)
       if (!finalSlug) throw new Error('Geçerli bir URL slug girilmelidir.')
+
+      const isTargetWorkbench = projectEditForm.status === 'Planlama' || projectEditForm.status === 'Geliştirmede'
+      const wasOnWorkbench = project.status === 'Planlama' || project.status === 'Geliştirmede'
+      if (isTargetWorkbench && !wasOnWorkbench) {
+        const { count } = await supabase
+          .from('projects')
+          .select('id', { count: 'exact', head: true })
+          .in('status', ['Planlama', 'Geliştirmede'])
+          .neq('id', project.id)
+        if ((count || 0) >= 2) {
+          toast.error('Tezgâh kapasitesi dolu (maksimum 2 aktif proje). Önce başka bir projeyi Canlıya veya Arşive alın.')
+          return
+        }
+      }
 
       const { data, error } = await supabase
         .from('projects')
@@ -274,6 +323,17 @@ export default function ProjectDetailPage({
       setDeletingProject(false)
     }
   }
+
+  const financeSummary = useMemo(
+    () =>
+      calculateProjectFinanceSummary({
+        transactions: linkedTransactions,
+        subscriptions: linkedSubscriptions,
+        incomes: linkedIncomes,
+        marketRates,
+      }),
+    [linkedTransactions, linkedSubscriptions, linkedIncomes, marketRates]
+  )
 
   if (loading) {
     return (
@@ -340,7 +400,7 @@ export default function ProjectDetailPage({
                   <Building2 className="h-3 w-3" />
                   <span>Çalıştığım Firma / İşyeri</span>
                 </>
-              ) : (project.project_type === 'client' || project.slug.includes('sarioglu')) ? (
+              ) : project.project_type === 'client' ? (
                 <>
                   <Briefcase className="h-3 w-3" />
                   <span>Müşteri İşi</span>
@@ -445,6 +505,111 @@ export default function ProjectDetailPage({
           <p className="text-[11px] text-muted-foreground">
             Başlangıç: {formatDate(project.created_at)}
           </p>
+        </div>
+      </div>
+
+      {/* Proje Mini P&L (Sıfır Yan Etkili Atıf Özeti) */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            Proje Mini P&amp;L (Atıf Özeti)
+          </h2>
+          <span className="text-[11px] text-muted-foreground">
+            {financeSummary.linkedCounts.subscriptions} abonelik • {financeSummary.linkedCounts.incomes} gelir kaynağı • {financeSummary.linkedCounts.transactions} hareket
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* 1. Aylık Sabit Burn & MRR */}
+          <Card className="border-border bg-card shadow-sm">
+            <CardContent className="p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Aylık Sabit Burn vs. MRR</span>
+                <Repeat className="h-3.5 w-3.5 text-primary" />
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">SaaS Burn</div>
+                  <div className="text-base font-bold font-mono text-rose-400">
+                    -{formatCurrency(financeSummary.monthlyRecurringBurn)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase text-muted-foreground">Düzenli MRR</div>
+                  <div className="text-base font-bold font-mono text-emerald-400">
+                    +{formatCurrency(financeSummary.monthlyRecurringRevenue)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-muted-foreground pt-1 border-t border-border/50 flex justify-between">
+                <span>Aylık Net Akış:</span>
+                <span
+                  className={cn(
+                    'font-mono font-semibold',
+                    financeSummary.monthlyNetRunRate >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  )}
+                >
+                  {financeSummary.monthlyNetRunRate >= 0 ? '+' : ''}
+                  {formatCurrency(financeSummary.monthlyNetRunRate)} / ay
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 2. Doğrudan Harcama vs. Gelir */}
+          <Card className="border-border bg-card shadow-sm">
+            <CardContent className="p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Doğrudan Harcama vs. Gelir</span>
+                <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Toplam Gider</div>
+                  <div className="text-base font-bold font-mono text-rose-400">
+                    -{formatCurrency(financeSummary.directExpense)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase text-muted-foreground">Toplam Gelir</div>
+                  <div className="text-base font-bold font-mono text-emerald-400">
+                    +{formatCurrency(financeSummary.directRevenue)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-muted-foreground pt-1 border-t border-border/50">
+                Hareket kayıtlarındaki bu projeye atfedilen tutarlar
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 3. Net P&L */}
+          <Card className="border-border bg-card shadow-sm">
+            <CardContent className="p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Net Kâr / Sübvansiyon</span>
+                {financeSummary.netPnL >= 0 ? (
+                  <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <TrendingDown className="h-3.5 w-3.5 text-rose-400" />
+                )}
+              </div>
+              <div
+                className={cn(
+                  'text-2xl font-bold font-mono tabular-nums',
+                  financeSummary.netPnL >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                )}
+              >
+                {financeSummary.netPnL >= 0 ? '+' : ''}
+                {formatCurrency(financeSummary.netPnL)}
+              </div>
+              <div className="text-[11px] text-muted-foreground pt-1 border-t border-border/50">
+                {financeSummary.netPnL >= 0
+                  ? 'Proje kendi nakit fazlasını üretiyor.'
+                  : 'Kişisel bütçeden sübvanse edilen net tutar.'}
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
 
@@ -615,7 +780,7 @@ export default function ProjectDetailPage({
         isOpen={isProjectEditModalOpen}
         onClose={() => setIsProjectEditModalOpen(false)}
         title="Projeyi Düzenle"
-        description="Proje adını, URL slug adresini, durumunu ve bütçe sınırlarını güncelleyin."
+        description="Proje adını, URL slug adresini, durumunu ve detaylarını güncelleyin."
         size="lg"
       >
         {project && (
@@ -691,6 +856,7 @@ export default function ProjectDetailPage({
                   }
                   className="text-xs"
                 >
+                  <option value="Fikir">Fikir</option>
                   <option value="Planlama">Planlama</option>
                   <option value="Geliştirmede">Geliştirmede</option>
                   <option value="Canlı">Canlı</option>

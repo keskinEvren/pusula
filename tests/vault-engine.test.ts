@@ -121,9 +121,9 @@ describe('vault-engine', () => {
   })
 
   describe('Constants', () => {
-    it('EMPTY_VAULT_DATA 19 tablonun tümüne sahiptir (incomes dahil)', () => {
+    it('EMPTY_VAULT_DATA 16 tablonun tümüne sahiptir (incomes dahil)', () => {
       const keys = Object.keys(EMPTY_VAULT_DATA)
-      expect(keys.length).toBe(19)
+      expect(keys.length).toBe(16)
       expect(keys).toContain('incomes')
       expect(keys).toContain('debt_installments')
     })

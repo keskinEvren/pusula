@@ -14,20 +14,19 @@ describe('life-md-engine', () => {
     const result = generateLifeMarkdown(EMPTY_VAULT_DATA)
     expect(result.markdown).toContain('# 🧭 PUSULA — Kişisel Yaşam ve Finans Bağlamı (life.md)')
     expect(result.markdown).toContain('## 1. Yönetici Özeti (Genel Durum)')
-    expect(result.markdown).toContain('## 2. Vizyon, Hedefler & Hayaller (Dreams)')
-    expect(result.markdown).toContain('## 3. Çalışma: Projeler & Fikirler')
-    expect(result.markdown).toContain('## 4. Günlük Yaşam: Rutinler & Ajanda')
-    expect(result.markdown).toContain('## 5. Seyir Defteri / Günlük')
-    expect(result.markdown).toContain('## 6. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
-    expect(result.markdown).toContain('## 7. Hesap ve Kart Hareketleri')
+    expect(result.markdown).toContain('## 2. Çalışma: Projeler & Fikirler')
+    expect(result.markdown).toContain('## 3. Günlük Yaşam: Rutinler & Ajanda')
+    expect(result.markdown).toContain('## 4. Seyir Defteri / Günlük')
+    expect(result.markdown).toContain('## 5. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
+    expect(result.markdown).toContain('## 6. Hesap ve Kart Hareketleri')
     expect(result.stats.includedRecords).toBe(0)
     expect(result.stats.charCount).toBeGreaterThan(100)
     expect(result.stats.wordCount).toBeGreaterThan(20)
     expect(result.stats.estimatedTokens).toBe(Math.ceil(result.stats.charCount / 4))
   })
 
-  it('GÜVENLİK KRİTİK: credentials tablosu verilerini ASLA çıktıya dahil etmez', () => {
-    const sensitiveData: PusulaVaultData = {
+  it('GÜVENLİK KRİTİK: bilinmeyen ekstra credentials alanı geçilse bile çıktıya ASLA dahil etmez', () => {
+    const sensitiveData = {
       ...EMPTY_VAULT_DATA,
       credentials: [
         {
@@ -47,7 +46,7 @@ describe('life-md-engine', () => {
           updated_at: '2026-01-01',
         },
       ],
-    }
+    } as unknown as PusulaVaultData
 
     const result = generateLifeMarkdown(sensitiveData)
     const md = result.markdown
@@ -91,6 +90,7 @@ describe('life-md-engine', () => {
         {
           id: 'acc-456',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'İş Bankası Ana Hesap',
           type: 'Vadesiz TL',
           balance: 42000,
@@ -109,6 +109,7 @@ describe('life-md-engine', () => {
         {
           id: 'card-789',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Garanti BBVA',
           card_name: 'Bonus Platinum',
           last_four: '4321',
@@ -123,32 +124,11 @@ describe('life-md-engine', () => {
           updated_at: '2026-01-01',
         },
       ],
-      dreams: [
-        {
-          id: 'dream-999',
-          user_id: 'u1',
-          title: 'Kendi Bağımsız Yazılım Stüdyomu Kurmak',
-          description: 'SaaS projeleriyle bağımsız gelir',
-          identity_persona: 'Bağımsız Geliştirici & Girişimci',
-          motivation_why: 'Finansal özgürlük ve yaratıcı üretkenlik',
-          horizon: 'horizon_1_3y',
-          category: 'Kariyer',
-          status: 'active',
-          next_focus_note: 'İlk 100 ödeyen kullanıcıya ulaşmak',
-          cover_image_url: null,
-          target_year: '2027',
-          achieved_at: null,
-          achieved_note: null,
-          achieved_image_url: null,
-          order_index: 1,
-          created_at: '2026-01-01',
-          updated_at: '2026-01-01',
-        },
-      ],
       debts: [
         {
           id: 'debt-321',
           user_id: 'u1',
+          entity_scope: 'personal',
           type: 'Borç',
           category: 'Kişisel',
           person_or_entity: 'Ahmet Yılmaz',
@@ -172,7 +152,6 @@ describe('life-md-engine', () => {
           target_days: [1, 2, 3, 4, 5],
           target_duration_minutes: 90,
           minimum_effective_dose: '15 dk odaklanmış kodlama',
-          dream_id: 'dream-999',
           identity_persona: 'Odaklı Yazılımcı',
           is_active: true,
           order_index: 1,
@@ -214,6 +193,7 @@ describe('life-md-engine', () => {
         {
           id: 'sub-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           service: 'GitHub Copilot Pro',
           group_type: 'İş',
           model: 'Aylık',
@@ -234,8 +214,8 @@ describe('life-md-engine', () => {
     const result = generateLifeMarkdown(mockData)
     const md = result.markdown
 
-    // Rutin içerisinde dream_id çözümlenmiş olmalı
-    expect(md).toContain('Kendi Bağımsız Yazılım Stüdyomu Kurmak')
+    // Rutin çıktıda yer almalı
+    expect(md).toContain('Sabah Derin Çalışma Seansı')
 
     // Borç içerisinde proje ve hesap çözümlenmiş olmalı
     expect(md).toContain('Ahmet Yılmaz')
@@ -255,16 +235,19 @@ describe('life-md-engine', () => {
   it('Markdown tablo hücrelerindeki pipe (|) ve satır sonu karakterlerini tabloyu bozmayacak şekilde temizler', () => {
     const rawData: PusulaVaultData = {
       ...EMPTY_VAULT_DATA,
-      ideas: [
+      projects: [
         {
-          id: 'idea-1',
+          id: 'proj-pipe-1',
           user_id: 'u1',
-          title: 'Mobil | Uygulama | Fikri',
+          name: 'Mobil | Uygulama | Fikri',
+          slug: 'mobil-uygulama',
+          summary: null,
+          next_action: null,
           description: 'Birinci satır\nİkinci satır | Sütun gibi görünen metin\nÜçüncü satır',
-          status: 'inbox',
-          score: 8,
-          tags: ['mobil|native', 'fintech\nyeni'],
-          promoted_project_id: null,
+          status: 'Fikir',
+          project_type: 'saas',
+          repo_url: null,
+          live_url: null,
           created_at: '2026-01-01',
           updated_at: '2026-01-01',
         },
@@ -275,9 +258,9 @@ describe('life-md-engine', () => {
     const md = result.markdown
 
     // Tablo satırında kontrol (kısa özet yer almalı, tablo kırılmamalı)
-    const ideaLine = md.split('\n').find((l) => l.includes('Mobil \\| Uygulama \\| Fikri'))
-    expect(ideaLine).toBeDefined()
-    expect(ideaLine).toContain('Birinci satır')
+    const projectLine = md.split('\n').find((l) => l.includes('Mobil \\| Uygulama \\| Fikri'))
+    expect(projectLine).toBeDefined()
+    expect(projectLine).toContain('Birinci satır')
 
     // Detay dokümantasyon başlığı ve tam metin tablonun altında yer almalı
     expect(md).toContain('#### 📁 Mobil | Uygulama | Fikri — Detaylı Dokümantasyon')
@@ -296,24 +279,19 @@ describe('life-md-engine', () => {
   it('kullanıcı önsözünü (customPreamble) başa ekler ve bölüm filtrelerine uyar', () => {
     const mockData: PusulaVaultData = {
       ...EMPTY_VAULT_DATA,
-      dreams: [
+      projects: [
         {
-          id: 'd1',
+          id: 'p1',
           user_id: 'u1',
-          title: 'Hayal 1',
+          name: 'Fikir 1',
+          slug: 'fikir-1',
+          summary: null,
+          next_action: null,
           description: null,
-          identity_persona: null,
-          motivation_why: null,
-          horizon: 'horizon_1y',
-          category: 'Kişisel',
-          status: 'active',
-          next_focus_note: null,
-          cover_image_url: null,
-          target_year: '2026',
-          achieved_at: null,
-          achieved_note: null,
-          achieved_image_url: null,
-          order_index: 1,
+          status: 'Fikir',
+          project_type: 'saas',
+          repo_url: null,
+          live_url: null,
           created_at: '2026-01-01',
           updated_at: '2026-01-01',
         },
@@ -343,8 +321,7 @@ describe('life-md-engine', () => {
       customPreamble,
       includeSections: {
         executiveSummary: false,
-        dreamsAndGoals: true,
-        projectsAndIdeas: false,
+        projectsAndIdeas: true,
         routinesAndAgenda: false,
         journal: false,
         financialOverview: false,
@@ -357,20 +334,19 @@ describe('life-md-engine', () => {
     // Preamble eklenmiş olmalı
     expect(md).toContain(customPreamble)
 
-    // Sadece dreams aktif olmalı, diğer bölümler olmamalı
-    expect(md).toContain('## 2. Vizyon, Hedefler & Hayaller (Dreams)')
-    expect(md).toContain('Hayal 1')
+    // Sadece projectsAndIdeas aktif olmalı, diğer bölümler olmamalı
+    expect(md).toContain('## 2. Çalışma: Projeler & Fikirler')
+    expect(md).toContain('Fikir 1')
 
     expect(md).not.toContain('## 1. Yönetici Özeti')
-    expect(md).not.toContain('## 3. Çalışma: Projeler & Fikirler')
-    expect(md).not.toContain('## 4. Günlük Yaşam: Rutinler & Ajanda')
-    expect(md).not.toContain('## 5. Seyir Defteri / Günlük')
-    expect(md).not.toContain('## 6. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
-    expect(md).not.toContain('## 7. Hesap ve Kart Hareketleri')
+    expect(md).not.toContain('## 3. Günlük Yaşam: Rutinler & Ajanda')
+    expect(md).not.toContain('## 4. Seyir Defteri / Günlük')
+    expect(md).not.toContain('## 5. Finansal Varlıklar, Borçlar, Gelirler ve Abonelikler')
+    expect(md).not.toContain('## 6. Hesap ve Kart Hareketleri')
 
-    // Kayıt sayımı sadece aktif olan hayali içermelidir (1 adet)
+    // Kayıt sayımı sadece aktif olan proje/fikri içermelidir (1 adet)
     expect(result.stats.includedRecords).toBe(1)
-    expect(result.stats.sectionCounts.dreams).toBe(1)
+    expect(result.stats.sectionCounts.projects).toBe(1)
     expect(result.stats.sectionCounts.journal_entries).toBeUndefined()
   })
 
@@ -381,6 +357,7 @@ describe('life-md-engine', () => {
         {
           id: 'a1',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Vadesiz',
           type: 'Banka',
           balance: 100000,
@@ -399,6 +376,7 @@ describe('life-md-engine', () => {
         {
           id: 'i1',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Hisse A',
           symbol: 'THYAO',
           category: 'Borsa',
@@ -417,6 +395,7 @@ describe('life-md-engine', () => {
         {
           id: 'c1',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Banka',
           card_name: 'Kart',
           last_four: '1111',
@@ -435,6 +414,7 @@ describe('life-md-engine', () => {
         {
           id: 'd_borc',
           user_id: 'u1',
+          entity_scope: 'personal',
           type: 'Borç',
           category: 'Kişisel',
           person_or_entity: 'Ali',
@@ -449,6 +429,7 @@ describe('life-md-engine', () => {
         {
           id: 'd_alacak',
           user_id: 'u1',
+          entity_scope: 'personal',
           type: 'Alacak',
           category: 'Kişisel',
           person_or_entity: 'Veli',
@@ -478,6 +459,7 @@ describe('life-md-engine', () => {
         {
           id: 'acc-src',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Vadesiz Maaş Hesabı',
           type: 'Banka',
           balance: 50000,
@@ -494,6 +476,7 @@ describe('life-md-engine', () => {
         {
           id: 'acc-tgt',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Birikim / Altın Hesabı',
           type: 'Banka',
           balance: 20000,
@@ -577,6 +560,7 @@ describe('life-md-engine', () => {
         {
           id: 'inv-zero',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Yeni Alınan Fon',
           symbol: 'TEFAS',
           category: 'Fon',
@@ -607,6 +591,7 @@ describe('life-md-engine', () => {
         {
           id: 'inv-apple',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Apple Inc',
           symbol: 'AAPL',
           category: 'Hisse',
@@ -758,6 +743,7 @@ describe('life-md-engine', () => {
         {
           id: 'inc-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           title: 'Maaş',
           category: 'Maaş',
           amount: 60000,
@@ -773,6 +759,7 @@ describe('life-md-engine', () => {
         {
           id: 'inc-2',
           user_id: 'u1',
+          entity_scope: 'personal',
           title: 'Yıllık Temettü',
           category: 'Yatırım',
           amount: 120000,
@@ -788,6 +775,7 @@ describe('life-md-engine', () => {
         {
           id: 'inc-3',
           user_id: 'u1',
+          entity_scope: 'personal',
           title: 'Tek Seferlik Danışmanlık',
           category: 'Danışmanlık',
           amount: 25000,
@@ -805,6 +793,7 @@ describe('life-md-engine', () => {
         {
           id: 'sub-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           service: 'Spotify',
           group_type: 'Kişisel',
           model: 'Aylık',
@@ -822,6 +811,7 @@ describe('life-md-engine', () => {
         {
           id: 'sub-2',
           user_id: 'u1',
+          entity_scope: 'personal',
           service: 'Domain Hosting (Yıllık)',
           group_type: 'İş',
           model: 'Yıllık',
@@ -839,6 +829,7 @@ describe('life-md-engine', () => {
         {
           id: 'sub-3',
           user_id: 'u1',
+          entity_scope: 'personal',
           service: 'Ömür Boyu Lisans (Tek Seferlik)',
           group_type: 'İş',
           model: 'Tek Seferlik',
@@ -856,6 +847,7 @@ describe('life-md-engine', () => {
         {
           id: 'sub-4',
           user_id: 'u1',
+          entity_scope: 'personal',
           service: 'İptal Edilecek Servis',
           group_type: 'Kişisel',
           model: 'Aylık',
@@ -905,6 +897,7 @@ describe('life-md-engine', () => {
         {
           id: 'card-dedup',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Ziraat Bankası',
           card_name: 'Bankkart • 6745',
           last_four: '6745',
@@ -921,6 +914,7 @@ describe('life-md-engine', () => {
         {
           id: 'card-normal',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'İş Bankası',
           card_name: 'Maximum Kart',
           last_four: '9876',
@@ -1013,6 +1007,7 @@ describe('life-md-engine', () => {
         {
           id: 'acc-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Vadesiz TL',
           type: 'Banka',
           balance: 30000,
@@ -1031,6 +1026,7 @@ describe('life-md-engine', () => {
         {
           id: 'inv-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           name: 'Altın',
           symbol: 'ALTIN',
           category: 'Emtia',
@@ -1049,6 +1045,7 @@ describe('life-md-engine', () => {
         {
           id: 'card-1',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Banka',
           card_name: 'Kart',
           last_four: '1234',
@@ -1067,6 +1064,7 @@ describe('life-md-engine', () => {
         {
           id: 'debt-borc',
           user_id: 'u1',
+          entity_scope: 'personal',
           type: 'Borç',
           category: 'Kişisel',
           person_or_entity: 'Kişi A',
@@ -1081,6 +1079,7 @@ describe('life-md-engine', () => {
         {
           id: 'debt-alacak',
           user_id: 'u1',
+          entity_scope: 'personal',
           type: 'Alacak',
           category: 'Müşteri',
           person_or_entity: 'Müşteri B',
@@ -1180,6 +1179,7 @@ describe('life-md-engine', () => {
         {
           id: 'card-inst',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Garanti BBVA',
           card_name: 'Bonus Platinum',
           last_four: '7788',
@@ -1306,146 +1306,6 @@ describe('life-md-engine', () => {
     // Yönetici Özetinde Gelecek Ay Taksit Yükü (1500 + 3000 = 4.500 TL)
     expect(md).toContain('Devam Eden Kart Taksit Yükü (Gelecek Ay)')
     expect(md).toContain('4.500,00')
-  })
-
-  it('hayalleri ve rutinleri kimlik personalarına göre gruplayarak Kimlik Personaları Özeti tablosunu oluşturur', () => {
-    const personaData: PusulaVaultData = {
-      ...EMPTY_VAULT_DATA,
-      dreams: [
-        {
-          id: 'd-fit-1',
-          user_id: 'u1',
-          title: 'Maraton Koşmak',
-          description: null,
-          identity_persona: 'Fit Evren',
-          motivation_why: null,
-          horizon: 'horizon_1y',
-          category: 'Spor',
-          status: 'active',
-          next_focus_note: null,
-          cover_image_url: null,
-          target_year: '2027',
-          achieved_at: null,
-          achieved_note: null,
-          achieved_image_url: null,
-          order_index: 1,
-          created_at: '',
-          updated_at: '',
-        },
-        {
-          id: 'd-cash-1',
-          user_id: 'u1',
-          title: 'Aylık 10.000$ MRR SaaS Geliri',
-          description: null,
-          identity_persona: 'Cash Maker Evren',
-          motivation_why: null,
-          horizon: 'horizon_1_3y',
-          category: 'Kariyer & Girişim',
-          status: 'active',
-          next_focus_note: null,
-          cover_image_url: null,
-          target_year: '2027',
-          achieved_at: null,
-          achieved_note: null,
-          achieved_image_url: null,
-          order_index: 2,
-          created_at: '',
-          updated_at: '',
-        },
-        {
-          id: 'd-fit-old',
-          user_id: 'u1',
-          title: 'Eski Sağlık Hedefi',
-          description: null,
-          identity_persona: 'Fit Evren',
-          motivation_why: null,
-          horizon: 'horizon_1y',
-          category: 'Sağlık',
-          status: 'achieved', // Aktif değil
-          next_focus_note: null,
-          cover_image_url: null,
-          target_year: '2026',
-          achieved_at: '2026-06-01',
-          achieved_note: 'Tamamlandı',
-          achieved_image_url: null,
-          order_index: 3,
-          created_at: '',
-          updated_at: '',
-        },
-      ],
-      routines: [
-        {
-          id: 'r-fit-1',
-          user_id: 'u1',
-          title: 'Sabah Koşusu & Esneme',
-          icon: 'run',
-          time_block: 'morning',
-          frequency: 'daily',
-          target_days: [],
-          target_duration_minutes: 45,
-          minimum_effective_dose: '10 dk hafif tempo',
-          dream_id: 'd-fit-1',
-          identity_persona: 'Fit Evren',
-          is_active: true,
-          order_index: 1,
-          created_at: '',
-          updated_at: '',
-        },
-        {
-          id: 'r-fit-2',
-          user_id: 'u1',
-          title: 'Akşam Ağırlık Antrenmanı',
-          icon: 'dumbbell',
-          time_block: 'evening',
-          frequency: 'custom',
-          target_days: [1, 3, 5],
-          target_duration_minutes: 60,
-          minimum_effective_dose: '20 dk squat/pushup',
-          dream_id: 'd-fit-1',
-          identity_persona: 'Fit Evren',
-          is_active: true,
-          order_index: 2,
-          created_at: '',
-          updated_at: '',
-        },
-        {
-          id: 'r-cash-passive',
-          user_id: 'u1',
-          title: 'Eski Satış Çağrıları',
-          icon: 'phone',
-          time_block: 'afternoon',
-          frequency: 'weekdays',
-          target_days: [],
-          target_duration_minutes: 30,
-          minimum_effective_dose: null,
-          dream_id: 'd-cash-1',
-          identity_persona: 'Cash Maker Evren',
-          is_active: false, // Pasif rutin
-          order_index: 3,
-          created_at: '',
-          updated_at: '',
-        },
-      ],
-    }
-
-    const result = generateLifeMarkdown(personaData)
-    const md = result.markdown
-
-    expect(md).toContain('### 🎭 Kimlik Personaları Özeti')
-    expect(md).toContain('| Persona | Aktif Hedef Sayısı | Aktif Rutin Sayısı | Odak Alanları |')
-
-    const personaSection = md.split('### 🎭 Kimlik Personaları Özeti')[1]?.split('\n## ')[0] || ''
-    const fitLine = personaSection.split('\n').find((l) => l.includes('Fit Evren'))
-    expect(fitLine).toBeDefined()
-    expect(fitLine).toContain('1 hedef')
-    expect(fitLine).toContain('2 rutin')
-
-    // Cash Maker Evren: 1 aktif hedef, 0 aktif rutin (rutin pasif olduğu için sayılmamalı)
-    const cashLine = personaSection.split('\n').find((l) => l.includes('Cash Maker Evren'))
-    expect(cashLine).toBeDefined()
-    expect(cashLine).toContain('1 hedef')
-    expect(cashLine).toContain('0 rutin')
-    expect(cashLine).toContain('Kariyer & Girişim')
   })
 
   it('cleanMultiLine kod blokları (``` ve ~~~) içindeki # yorumlarını korur ve dışarıdaki başlıkları seviyelendirir', () => {
@@ -1611,13 +1471,14 @@ describe('life-md-engine', () => {
     expect(installments[0].remainingLoad).toBe(1600)
   })
 
-  it('kart adı null/undefined olduğunda ve bağlı rutin hayal kategorisi miras aldığında güvenle çalışır', () => {
+  it('kart adı null/undefined olduğunda güvenle çalışır', () => {
     const edgeData: PusulaVaultData = {
       ...EMPTY_VAULT_DATA,
       credit_cards: [
         {
           id: 'card-null-name',
           user_id: 'u1',
+          entity_scope: 'personal',
           bank: 'Ziraat Bankası',
           card_name: (null as unknown) as string,
           last_four: '9900',
@@ -1628,28 +1489,6 @@ describe('life-md-engine', () => {
           statement_date: null,
           due_date: null,
           status_note: null,
-          created_at: '',
-          updated_at: '',
-        },
-      ],
-      dreams: [
-        {
-          id: 'dream-linked',
-          user_id: 'u1',
-          title: 'Yazılım Mimarı Olmak',
-          description: null,
-          identity_persona: null, // Hayalde persona doğrudan belirtilmemiş
-          motivation_why: null,
-          horizon: 'horizon_1y',
-          category: 'Teknoloji',
-          status: 'active',
-          next_focus_note: null,
-          cover_image_url: null,
-          target_year: '2027',
-          achieved_at: null,
-          achieved_note: null,
-          achieved_image_url: null,
-          order_index: 1,
           created_at: '',
           updated_at: '',
         },
@@ -1665,7 +1504,6 @@ describe('life-md-engine', () => {
           target_days: [],
           target_duration_minutes: 30,
           minimum_effective_dose: '10 dk',
-          dream_id: 'dream-linked', // Hayale bağlı
           identity_persona: 'Mimar Evren',
           is_active: true,
           order_index: 1,
@@ -1710,10 +1548,7 @@ describe('life-md-engine', () => {
 
     // Kart adı null olduğunda hata vermeden 'Kart (**** 9900)' olarak üretilmeli
     expect(md).toContain('Ziraat Bankası - Kart (**** 9900)')
-
-    // Persona matrisi bağlı hayalin kategorisini (Teknoloji) odak alanı olarak yansıtmalı
     expect(md).toContain('Mimar Evren')
-    expect(md).toContain('Teknoloji')
   })
 
   it('compactProjects seçeneği proje uzun dokümantasyonunu gizleyip özet ve sıradaki adımı gösterir', () => {
@@ -1746,6 +1581,53 @@ describe('life-md-engine', () => {
 
     const fullRes = generateLifeMarkdown(projectData)
     expect(fullRes.markdown).toContain('#### 📁 Pusula AI — Detaylı Dokümantasyon')
+  })
+
+  it('Kişisel / Startup / Ortak kapsam ayrımını Yönetici Özeti ve tablo etiketlerinde yansıtır', () => {
+    const scopedData: PusulaVaultData = {
+      ...EMPTY_VAULT_DATA,
+      accounts: [
+        {
+          id: 'acc-p',
+          user_id: 'u1',
+          name: 'Kişisel Vadesiz',
+          type: 'vadesiz',
+          entity_scope: 'personal',
+          balance: 10000,
+          balance_as_of: null,
+          note: null,
+          interest_rate: null,
+          withholding_tax_rate: null,
+          reserved_base_amount: null,
+          maturity_date: null,
+          last_yield_applied_at: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+        {
+          id: 'acc-s',
+          user_id: 'u1',
+          name: 'Şirket Kasası',
+          type: 'vadesiz',
+          entity_scope: 'startup',
+          balance: 40000,
+          balance_as_of: null,
+          note: null,
+          interest_rate: null,
+          withholding_tax_rate: null,
+          reserved_base_amount: null,
+          maturity_date: null,
+          last_yield_applied_at: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+      ],
+    }
+
+    const res = generateLifeMarkdown(scopedData)
+    expect(res.markdown).toContain('Kişisel Net Varlık')
+    expect(res.markdown).toContain('Startup Net Varlık')
+    expect(res.markdown).toContain('Şirket Kasası [Startup]')
   })
 })
 

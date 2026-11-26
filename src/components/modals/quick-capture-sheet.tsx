@@ -9,7 +9,7 @@ import { HeroCurrencyInput } from '@/components/ui/hero-currency-input'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/lib/toast-context'
 import { cn, formatLocalDateInput } from '@/lib/utils'
-import type { Account, CreditCard } from '@/types/database'
+import type { Account, CreditCard, Project } from '@/types/database'
 
 interface QuickCaptureSheetProps {
   isOpen: boolean
@@ -34,6 +34,8 @@ export function QuickCaptureSheet({ isOpen, onClose }: QuickCaptureSheetProps) {
   const [selectedSourceId, setSelectedSourceId] = useState('')
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CreditCard[]>([])
+  const [projects, setProjects] = useState<Pick<Project, 'id' | 'name'>[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState('')
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
@@ -55,13 +57,15 @@ export function QuickCaptureSheet({ isOpen, onClose }: QuickCaptureSheetProps) {
       setLoading(true)
       try {
         const supabase = createClient()
-        const [accRes, cardRes] = await Promise.all([
+        const [accRes, cardRes, projRes] = await Promise.all([
           supabase.from('accounts').select('*'),
           supabase.from('credit_cards').select('*'),
+          supabase.from('projects').select('id, name').neq('status', 'Arşiv').order('name', { ascending: true }),
         ])
 
         const loadedAccs: Account[] = accRes.data || []
         const loadedCards: CreditCard[] = cardRes.data || []
+        if (projRes.data) setProjects(projRes.data)
 
         // Fallbacks from local storage if supabase empty
         const finalAccs = loadedAccs.length > 0 ? loadedAccs : JSON.parse(localStorage.getItem('pusula_local_accounts') || '[]')
@@ -137,6 +141,7 @@ export function QuickCaptureSheet({ isOpen, onClose }: QuickCaptureSheetProps) {
         p_merchant: description.trim() || null,
         p_account_id: sourceType === 'account' ? selectedSourceId : null,
         p_card_id: sourceType === 'card' ? selectedSourceId : null,
+        p_project_id: selectedProjectId || null,
       })
 
       if (error) {
@@ -160,6 +165,7 @@ export function QuickCaptureSheet({ isOpen, onClose }: QuickCaptureSheetProps) {
       // Reset and close
       setAmount('')
       setDescription('')
+      setSelectedProjectId('')
       onClose()
 
       // Notify other views
@@ -332,6 +338,31 @@ export function QuickCaptureSheet({ isOpen, onClose }: QuickCaptureSheetProps) {
               )}
             </Select>
           </div>
+
+          {projects.length > 0 && (
+            <div>
+              <label htmlFor="quick-capture-project" className="text-xs font-medium text-muted-foreground block mb-1">
+                Proje Atıfı (Opsiyonel)
+              </label>
+              <Select
+                id="quick-capture-project"
+                value={selectedProjectId}
+                onChange={(e) => {
+                  const nextId = e.target.value
+                  setSelectedProjectId(nextId)
+                  if (nextId) setAnalysisGroup('İş')
+                }}
+                className="w-full h-9 text-xs"
+              >
+                <option value="">Proje bağlı değil</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           {/* Submit Action */}
           <div className="pt-2">

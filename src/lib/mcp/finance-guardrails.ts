@@ -109,7 +109,6 @@ export async function storeIdempotency(
 }
 
 export type AllowedAtomicRpcName =
-  | 'fn_promote_idea_to_project_atomic'
   | 'fn_record_expense_atomic'
   | 'fn_record_income_atomic'
   | 'fn_record_payment_atomic'
@@ -141,13 +140,6 @@ export async function invokeAtomicRpc(
   // OAuth 2.1 modunda kullanıcı JWT'si doğrudan auth.uid() sağlar
   let rpcResult: { data: unknown; error: { message: string } | null }
   switch (rpcName) {
-    case 'fn_promote_idea_to_project_atomic':
-      rpcResult = await ctx.supabase.rpc('fn_promote_idea_to_project_atomic', {
-        p_user_id: ctx.userId,
-        p_idea_id: String(args.idea_id),
-        p_slug: String(args.slug),
-      })
-      break
     case 'fn_record_expense_atomic':
       rpcResult = await ctx.supabase.rpc('fn_record_expense_atomic', {
         p_user_id: ctx.userId,
@@ -158,6 +150,7 @@ export async function invokeAtomicRpc(
         p_merchant: (args.merchant as string | null) ?? null,
         p_account_id: (args.account_id as string | null) ?? null,
         p_card_id: (args.card_id as string | null) ?? null,
+        p_project_id: (args.project_id as string | null) ?? null,
       })
       break
     case 'fn_record_income_atomic':
@@ -169,6 +162,7 @@ export async function invokeAtomicRpc(
         p_account_id: String(args.account_id),
         p_merchant: (args.merchant as string | null) ?? null,
         p_analysis_group: (args.analysis_group as string) || 'Kişisel',
+        p_project_id: (args.project_id as string | null) ?? null,
       })
       break
     case 'fn_record_payment_atomic':

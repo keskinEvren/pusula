@@ -25,13 +25,22 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Modal } from '@/components/ui/modal'
 import { PageHeader } from '@/components/layout/page-header'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/lib/toast-context'
 import {
   calculateAccountYield,
   calculateAccountsYieldSummary,
+  matchesEntityScope,
   round2,
+  type EntityScope,
+  type EntityScopeFilter,
 } from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import type { Account } from '@/types/database'
 
 type AccountType = 'vadesiz' | 'gunluk_birikim' | 'vadeli' | 'doviz' | 'kasa' | 'diger'
@@ -63,6 +72,8 @@ export default function AccountsPage() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
   const [name, setName] = useState('')
   const [type, setType] = useState<AccountType>('vadesiz')
+  const [entityScope, setEntityScope] = useState<EntityScope>('personal')
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [balance, setBalance] = useState('')
   const [interestRate, setInterestRate] = useState('')
   const [withholdingTaxRate, setWithholdingTaxRate] = useState('10')
@@ -104,6 +115,7 @@ export default function AccountsPage() {
     setEditingAccount(null)
     setName('')
     setType('vadesiz')
+    setEntityScope(scopeFilter === 'startup' || scopeFilter === 'shared' ? scopeFilter : 'personal')
     setBalance('')
     setInterestRate('')
     setWithholdingTaxRate('10')
@@ -116,6 +128,7 @@ export default function AccountsPage() {
     setEditingAccount(acc)
     setName(acc.name)
     setType(acc.type as AccountType)
+    setEntityScope(acc.entity_scope || 'personal')
     setBalance(acc.balance.toString())
     setInterestRate(acc.interest_rate != null ? acc.interest_rate.toString() : '')
     setWithholdingTaxRate(acc.withholding_tax_rate != null ? acc.withholding_tax_rate.toString() : '10')
@@ -152,6 +165,7 @@ export default function AccountsPage() {
       const accountPayload = {
         name,
         type,
+        entity_scope: entityScope,
         balance: numericBalance,
         interest_rate: numericInterest,
         withholding_tax_rate: numericTax,
@@ -257,10 +271,15 @@ export default function AccountsPage() {
     }
   }
 
+  const filteredAccounts = useMemo(
+    () => accounts.filter((acc) => matchesEntityScope(acc.entity_scope, scopeFilter)),
+    [accounts, scopeFilter]
+  )
+
   // Finans motoru üzerinden toplu getiri ve likidite özeti
   const summary = useMemo(() => {
-    return calculateAccountsYieldSummary(accounts)
-  }, [accounts])
+    return calculateAccountsYieldSummary(filteredAccounts)
+  }, [filteredAccounts])
 
   // Canlı modal önizlemesi
   const modalYieldPreview = useMemo(() => {
@@ -298,6 +317,7 @@ export default function AccountsPage() {
 
   return (
     <div className="space-y-6">
+      <FinanceHubTabs group="assets" />
       {/* Header */}
       <PageHeader
         title="Banka Hesapları & Kasalar"
@@ -319,6 +339,10 @@ export default function AccountsPage() {
       />
 
       {/* Summary Cards */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Toplam Nakit & Mevduat */}
         <Card className="border-border bg-card shadow-sm">
@@ -333,7 +357,7 @@ export default function AccountsPage() {
               {formatCurrency(summary.totalCash)}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {accounts.length} aktif hesap ve kasa üzerinden
+              {filteredAccounts.length} aktif hesap ve kasa üzerinden
             </p>
           </CardContent>
         </Card>
@@ -406,10 +430,12 @@ export default function AccountsPage() {
       {/* Accounts Grid */}
       <div>
         <h2 className="text-lg font-bold text-foreground mb-4">Hesaplarınız</h2>
-        {accounts.length === 0 ? (
+        {filteredAccounts.length === 0 ? (
           <div className="p-8 text-center rounded-xl border border-border/60 bg-card">
             <Building2 className="h-8 w-8 text-muted-foreground/60 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-foreground">Henüz hesap veya kasa bulunmuyor</p>
+            <p className="text-sm font-semibold text-foreground">
+              {accounts.length === 0 ? 'Henüz hesap veya kasa bulunmuyor' : 'Bu kapsamda hesap bulunmuyor'}
+            </p>
             <p className="text-xs text-muted-foreground mt-1 mb-4">
               Vadesiz banka hesaplarınızı, getirili günlük birikimlerinizi ve nakit kasalarınızı ekleyerek başlayın.
             </p>
@@ -419,7 +445,7 @@ export default function AccountsPage() {
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {accounts.map((acc) => {
+            {filteredAccounts.map((acc) => {
               const yieldInfo = calculateAccountYield(acc)
               const isSavings = acc.type === 'gunluk_birikim' || acc.type === 'vadeli'
 
@@ -455,7 +481,10 @@ export default function AccountsPage() {
                           )}
                         </div>
                         <div>
-                          <CardTitle className="text-base font-semibold leading-tight">{acc.name}</CardTitle>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <CardTitle className="text-base font-semibold leading-tight">{acc.name}</CardTitle>
+                            <EntityScopeBadge scope={acc.entity_scope} />
+                          </div>
                           <CardDescription className="text-xs">
                             {formatAccountType(acc.type)}
                           </CardDescription>
@@ -643,6 +672,23 @@ export default function AccountsPage() {
                 required
               />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="account-scope-select" className="text-xs font-semibold text-foreground cursor-pointer">
+              Kapsam (Kişisel / Startup / Ortak)
+            </label>
+            <Select
+              id="account-scope-select"
+              value={entityScope}
+              onChange={(e) => setEntityScope(e.target.value as EntityScope)}
+            >
+              {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
           </div>
 
           {/* Birikim & Faiz Motoru Ayarları */}

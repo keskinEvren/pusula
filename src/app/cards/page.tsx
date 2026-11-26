@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   CreditCard,
@@ -18,8 +18,21 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency, formatDate, formatLocalDateInput, cn } from '@/lib/utils'
-import { calculateStatementChange, calculateCardStatementRemaining, round2 } from '@/lib/finance-engine'
+import {
+  calculateStatementChange,
+  calculateCardStatementRemaining,
+  matchesEntityScope,
+  round2,
+  type EntityScope,
+  type EntityScopeFilter,
+} from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -34,6 +47,7 @@ export default function CardsPage() {
   const { toast } = useToast()
   const [cards, setCards] = useState<CardType[]>([])
   const [statements, setStatements] = useState<CardStatement[]>([])
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [loading, setLoading] = useState(true)
 
   // Modals
@@ -59,6 +73,7 @@ export default function CardsPage() {
     bank: '',
     card_name: '',
     last_four: '',
+    entity_scope: 'personal' as EntityScope,
     current_debt: '',
     statement_debt: '',
     minimum_payment: '',
@@ -73,6 +88,7 @@ export default function CardsPage() {
     bank: '',
     card_name: '',
     last_four: '',
+    entity_scope: 'personal' as EntityScope,
     current_debt: '',
     statement_debt: '',
     minimum_payment: '',
@@ -132,6 +148,7 @@ export default function CardsPage() {
           bank: cardForm.bank,
           card_name: cardForm.card_name,
           last_four: cardForm.last_four || null,
+          entity_scope: cardForm.entity_scope,
           current_debt: parseFloat(cardForm.current_debt || '0'),
           statement_debt: parseFloat(cardForm.statement_debt || '0'),
           minimum_payment: parseFloat(cardForm.minimum_payment || '0'),
@@ -152,6 +169,7 @@ export default function CardsPage() {
           bank: '',
           card_name: '',
           last_four: '',
+          entity_scope: 'personal',
           current_debt: '',
           statement_debt: '',
           minimum_payment: '',
@@ -174,6 +192,7 @@ export default function CardsPage() {
       bank: card.bank,
       card_name: card.card_name,
       last_four: card.last_four || '',
+      entity_scope: card.entity_scope || 'personal',
       current_debt: card.current_debt !== undefined && card.current_debt !== null ? card.current_debt.toString() : '',
       statement_debt: card.statement_debt !== undefined && card.statement_debt !== null ? card.statement_debt.toString() : '',
       minimum_payment: card.minimum_payment !== undefined && card.minimum_payment !== null ? card.minimum_payment.toString() : '',
@@ -197,6 +216,7 @@ export default function CardsPage() {
           bank: editCardForm.bank,
           card_name: editCardForm.card_name,
           last_four: editCardForm.last_four || null,
+          entity_scope: editCardForm.entity_scope,
           current_debt: parseFloat(editCardForm.current_debt || '0'),
           statement_debt: parseFloat(editCardForm.statement_debt || '0'),
           minimum_payment: parseFloat(editCardForm.minimum_payment || '0'),
@@ -350,6 +370,11 @@ export default function CardsPage() {
     }
   }
 
+  const filteredCards = useMemo(
+    () => cards.filter((c) => matchesEntityScope(c.entity_scope, scopeFilter)),
+    [cards, scopeFilter]
+  )
+
   if (loading) {
     return (
       <div className="space-y-8 animate-pulse">
@@ -366,6 +391,7 @@ export default function CardsPage() {
 
   return (
     <div className="space-y-8">
+      <FinanceHubTabs group="assets" />
       {/* Page Header */}
       <PageHeader
         title="Kredi Kartları & Ekstre Trendi"
@@ -390,12 +416,19 @@ export default function CardsPage() {
         }
       />
 
+      {/* Scope Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
+      </div>
+
       {/* Cards List */}
       <div>
-        {cards.length === 0 ? (
+        {filteredCards.length === 0 ? (
           <div className="p-8 text-center rounded-xl border border-border/60 bg-card">
             <CreditCard className="h-8 w-8 text-muted-foreground/60 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-foreground">Henüz kayıtlı kredi kartı yok</p>
+            <p className="text-sm font-semibold text-foreground">
+              {cards.length === 0 ? 'Henüz kayıtlı kredi kartı yok' : 'Bu kapsamda kredi kartı bulunmuyor'}
+            </p>
             <p className="text-xs text-muted-foreground mt-1 mb-4">Kartlarınızı ekleyerek ekstre kesimlerini ve borç trendlerini takip edin.</p>
             <Button onClick={() => setIsCardModalOpen(true)} size="sm" className="gap-2">
               <Plus className="h-4 w-4" /> Yeni Kart Ekle
@@ -403,7 +436,7 @@ export default function CardsPage() {
           </div>
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-            {cards.map((card) => {
+            {filteredCards.map((card) => {
               const latestStmt = statements.find((s) => s.card_id === card.id)
               const stmtDebt = latestStmt ? Number(latestStmt.period_debt || 0) : Number(card.statement_debt || 0)
               const paidAmount = latestStmt ? Number(latestStmt.payments || 0) : 0
@@ -420,9 +453,10 @@ export default function CardsPage() {
                 <Card key={card.id} className="border-border bg-card shadow-sm flex flex-col justify-between hover:border-primary/40 transition-colors">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <CreditCard className="h-5 w-5 text-primary" />
                         <CardTitle className="text-base font-bold">{card.bank}</CardTitle>
+                        <EntityScopeBadge scope={card.entity_scope} />
                       </div>
                       <div className="flex items-center gap-1">
                         <Button
@@ -792,6 +826,22 @@ export default function CardsPage() {
             </div>
           </div>
 
+          <div className="space-y-1">
+            <label htmlFor="card-scope-select" className="text-xs font-semibold text-muted-foreground">Kapsam</label>
+            <Select
+              id="card-scope-select"
+              value={cardForm.entity_scope}
+              onChange={(e) => setCardForm({ ...cardForm, entity_scope: e.target.value as EntityScope })}
+              className="text-xs"
+            >
+              {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2.5 border-t border-border">
             <Button type="button" variant="outline" onClick={() => setIsCardModalOpen(false)}>
               İptal
@@ -1018,6 +1068,22 @@ export default function CardsPage() {
                 className="text-xs"
               />
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="edit-card-scope-select" className="text-xs font-semibold text-muted-foreground">Kapsam</label>
+            <Select
+              id="edit-card-scope-select"
+              value={editCardForm.entity_scope}
+              onChange={(e) => setEditCardForm({ ...editCardForm, entity_scope: e.target.value as EntityScope })}
+              className="text-xs"
+            >
+              {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-border">

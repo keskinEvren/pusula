@@ -43,7 +43,7 @@ import { DynamicIcon, IconPicker } from '@/components/ui/icon-picker'
 import { PageHeader } from '@/components/layout/page-header'
 import { useToast } from '@/lib/toast-context'
 import { isUUID } from '@/lib/utils'
-import type { Routine, RoutineLog, Dream } from '@/types/database'
+import type { Routine, RoutineLog } from '@/types/database'
 import {
   TimeBlock,
   TIME_BLOCK_META,
@@ -73,7 +73,6 @@ function RoutinesPageContent() {
   const [selectedDate, setSelectedDate] = useState<string>(todayStr)
   const [routines, setRoutines] = useState<Routine[]>([])
   const [routineLogs, setRoutineLogs] = useState<RoutineLog[]>([])
-  const [dreams, setDreams] = useState<Dream[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
   // Düşük Pil Modu (Minimum Etkili Doz Toggle)
@@ -108,7 +107,6 @@ function RoutinesPageContent() {
     frequency: 'daily',
     target_duration_minutes: 15,
     minimum_effective_dose: '',
-    dream_id: '',
     identity_persona: '',
     start_date: formatDateToYmd(new Date()),
   })
@@ -162,7 +160,6 @@ function RoutinesPageContent() {
             target_days: Array.isArray(item.target_days) ? item.target_days : [1, 2, 3, 4, 5, 6, 7],
             target_duration_minutes: Number(item.target_duration_minutes) || 15,
             minimum_effective_dose: item.minimum_effective_dose || null,
-            dream_id: isUUID(item.dream_id) ? item.dream_id : null,
             identity_persona: item.identity_persona || null,
             is_active: item.is_active ?? true,
             order_index: idx,
@@ -218,19 +215,6 @@ function RoutinesPageContent() {
           } catch {
             setRoutineLogs([])
           }
-        }
-      }
-
-      // Hayaller tablosundan kimlik ve hedefleri al (bağlantı için)
-      const { data: dbDreams } = await supabase.from('dreams').select('*')
-      if (dbDreams) {
-        setDreams(dbDreams as Dream[])
-      } else {
-        const localDreams = localStorage.getItem('pusula_local_dreams')
-        if (localDreams) {
-          try {
-            setDreams(JSON.parse(localDreams))
-          } catch {}
         }
       }
     } catch (err) {
@@ -428,7 +412,6 @@ function RoutinesPageContent() {
       frequency: 'daily',
       target_duration_minutes: 15,
       minimum_effective_dose: '',
-      dream_id: '',
       identity_persona: '',
       start_date: selectedDate || formatDateToYmd(new Date()),
     })
@@ -444,7 +427,6 @@ function RoutinesPageContent() {
       frequency: r.frequency,
       target_duration_minutes: r.target_duration_minutes || 15,
       minimum_effective_dose: r.minimum_effective_dose || '',
-      dream_id: r.dream_id || '',
       identity_persona: r.identity_persona || '',
       start_date: getRoutineStartDate(r),
     })
@@ -476,7 +458,6 @@ function RoutinesPageContent() {
         target_days: [1, 2, 3, 4, 5, 6, 7],
         target_duration_minutes: Number(formData.target_duration_minutes) || 15,
         minimum_effective_dose: formData.minimum_effective_dose || null,
-        dream_id: null,
         identity_persona: formData.identity_persona || null,
         is_active: true,
         order_index: routines.length,
@@ -502,7 +483,6 @@ function RoutinesPageContent() {
       target_days: editingRoutine?.target_days || [1, 2, 3, 4, 5, 6, 7],
       target_duration_minutes: Number(formData.target_duration_minutes) || 15,
       minimum_effective_dose: formData.minimum_effective_dose || null,
-      dream_id: isUUID(formData.dream_id) ? formData.dream_id : null,
       identity_persona: formData.identity_persona || null,
       is_active: editingRoutine?.is_active ?? true,
       updated_at: new Date().toISOString(),
@@ -1551,53 +1531,18 @@ function RoutinesPageContent() {
             />
           </div>
 
-          {/* Hayallerim & Kimlik Köprüsü */}
-          <div className="p-2.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-              <Compass className="h-3.5 w-3.5" />
-              <span>Hayallerim & Kimlik Köprüsü (Life OS)</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="routine-form-dream" className="text-xs text-muted-foreground block mb-1">
-                  Bağlı Hayal / Vizyon
-                </label>
-                <Select
-                  id="routine-form-dream"
-                  value={formData.dream_id}
-                  onChange={(e) => {
-                    const selected = dreams.find((d) => d.id === e.target.value)
-                    setFormData({
-                      ...formData,
-                      dream_id: e.target.value,
-                      identity_persona: selected?.identity_persona || formData.identity_persona,
-                    })
-                  }}
-                >
-                  <option value="">(İsteğe bağlı bir hayale bağla)</option>
-                  {dreams.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.title} ({d.identity_persona || 'Kimliksiz'})
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label htmlFor="routine-form-persona" className="text-xs text-muted-foreground block mb-1">
-                  Hedeflenen Kimlik Personası
-                </label>
-                <Input
-                  id="routine-form-persona"
-                  value={formData.identity_persona}
-                  onChange={(e) =>
-                    setFormData({ ...formData, identity_persona: e.target.value })
-                  }
-                  placeholder="Örn: Bağımsız Üretici, Sakin Zihin"
-                />
-              </div>
-            </div>
+          <div>
+            <label htmlFor="routine-form-persona" className="text-xs font-semibold block mb-1 text-muted-foreground">
+              Hedeflenen Kimlik Personası (Opsiyonel)
+            </label>
+            <Input
+              id="routine-form-persona"
+              value={formData.identity_persona}
+              onChange={(e) =>
+                setFormData({ ...formData, identity_persona: e.target.value })
+              }
+              placeholder="Örn: Bağımsız Üretici, Sakin Zihin"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-border/50">

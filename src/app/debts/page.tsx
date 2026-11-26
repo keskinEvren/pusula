@@ -30,6 +30,7 @@ import {
   ShoppingBag,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { formatCurrency, formatDate, formatLocalDateInput, cn } from '@/lib/utils'
 import {
   addMonths,
@@ -44,6 +45,16 @@ import {
   previewFifoAllocation,
   type InstallmentDraft,
 } from '@/lib/debt-utils'
+import {
+  matchesEntityScope,
+  type EntityScope,
+  type EntityScopeFilter,
+} from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -84,6 +95,7 @@ function DebtsContent() {
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'Alacak' | 'Borç'>('ALL')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Açık' | 'Kapatıldı'>('ALL')
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
 
   // Sorting
   const [debtSortField, setDebtSortField] = useState<'default' | 'person' | 'principal' | 'remaining'>('default')
@@ -120,6 +132,7 @@ function DebtsContent() {
   const [formData, setFormData] = useState({
     id: '',
     type: 'Borç' as 'Borç' | 'Alacak',
+    entity_scope: 'personal' as EntityScope,
     category: 'Mağaza & Alışveriş',
     person_or_entity: '',
     description: '',
@@ -216,17 +229,22 @@ function DebtsContent() {
   }, [debts, summariesByDebtId])
 
   // Summary Metrics
-  const totalReceivables = debts
+  const scopedDebts = useMemo(
+    () => debts.filter((d) => matchesEntityScope(d.entity_scope, scopeFilter)),
+    [debts, scopeFilter]
+  )
+
+  const totalReceivables = scopedDebts
     .filter((d) => d.type === 'Alacak' && d.status !== 'Kapatıldı')
     .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
 
-  const totalDebts = debts
+  const totalDebts = scopedDebts
     .filter((d) => d.type === 'Borç' && d.status !== 'Kapatıldı')
     .reduce((sum, d) => sum + Number(d.remaining || 0), 0)
 
   const netBalance = totalReceivables - totalDebts
 
-  const activeScheduledDebts = debts.filter(
+  const activeScheduledDebts = scopedDebts.filter(
     (d) => d.status !== 'Kapatıldı' && (installmentsByDebtId[d.id]?.length || 0) > 0
   )
 
@@ -242,11 +260,12 @@ function DebtsContent() {
 
   // Active filters check & clear
   const hasActiveDebtFilters =
-    typeFilter !== 'ALL' || statusFilter !== 'ALL' || searchQuery.trim() !== '' || debtSortField !== 'default'
+    typeFilter !== 'ALL' || statusFilter !== 'ALL' || scopeFilter !== 'all' || searchQuery.trim() !== '' || debtSortField !== 'default'
 
   const handleClearDebtFilters = () => {
     setTypeFilter('ALL')
     setStatusFilter('ALL')
+    setScopeFilter('all')
     setSearchQuery('')
     setDebtSortField('default')
     setDebtSortOrder('asc')
@@ -254,7 +273,7 @@ function DebtsContent() {
 
   // Filtered & Sorted List
   const filteredDebts = useMemo(() => {
-    const list = debts.filter((d) => {
+    const list = scopedDebts.filter((d) => {
       if (typeFilter !== 'ALL' && d.type !== typeFilter) return false
       if (statusFilter !== 'ALL' && d.status !== statusFilter) return false
       if (searchQuery.trim()) {
@@ -288,7 +307,7 @@ function DebtsContent() {
       }
       return 0
     })
-  }, [debts, typeFilter, statusFilter, searchQuery, debtSortField, debtSortOrder, nextDueDates])
+  }, [scopedDebts, typeFilter, statusFilter, searchQuery, debtSortField, debtSortOrder, nextDueDates])
 
   // Accordion toggle
   const toggleAccordion = (debtId: string) => {
@@ -452,6 +471,7 @@ function DebtsContent() {
     setFormData({
       id: '',
       type: initialType,
+      entity_scope: scopeFilter === 'startup' || scopeFilter === 'shared' ? scopeFilter : 'personal',
       category: initialType === 'Alacak' ? 'Maaş & Hakediş' : 'Mağaza & Alışveriş',
       person_or_entity: '',
       description: '',
@@ -479,6 +499,7 @@ function DebtsContent() {
     setFormData({
       id: debt.id,
       type: debt.type,
+      entity_scope: debt.entity_scope || 'personal',
       category: debt.category,
       person_or_entity: debt.person_or_entity,
       description: debt.description || '',
@@ -808,6 +829,7 @@ function DebtsContent() {
           const { error } = await supabase.from('debts').insert({
             user_id: user.id,
             type: formData.type,
+            entity_scope: formData.entity_scope,
             category: formData.category,
             person_or_entity: formData.person_or_entity,
             description: formData.description || null,
@@ -831,6 +853,7 @@ function DebtsContent() {
             .insert({
               user_id: user.id,
               type: formData.type,
+              entity_scope: formData.entity_scope,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -889,6 +912,7 @@ function DebtsContent() {
             .from('debts')
             .update({
               type: formData.type,
+              entity_scope: formData.entity_scope,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -922,6 +946,7 @@ function DebtsContent() {
             .from('debts')
             .update({
               type: formData.type,
+              entity_scope: formData.entity_scope,
               category: formData.category,
               person_or_entity: formData.person_or_entity,
               description: formData.description || null,
@@ -1009,6 +1034,7 @@ function DebtsContent() {
 
   return (
     <div className="space-y-6">
+      <FinanceHubTabs group="commitments" />
       {/* Top PageHeader & Actions */}
       <PageHeader
         title={
@@ -1131,6 +1157,11 @@ function DebtsContent() {
             <Wallet className="h-5 w-5" />
           </div>
         </div>
+      </div>
+
+      {/* Scope Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
       </div>
 
       {/* Main Filter Toolbar */}
@@ -1456,9 +1487,12 @@ function DebtsContent() {
                               )}
                             </div>
                             <div>
-                              <CardTitle className="text-base font-bold text-foreground tracking-tight leading-snug">
-                                {item.person_or_entity}
-                              </CardTitle>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <CardTitle className="text-base font-bold text-foreground tracking-tight leading-snug">
+                                  {item.person_or_entity}
+                                </CardTitle>
+                                <EntityScopeBadge scope={item.entity_scope} />
+                              </div>
                               <div className="flex items-center gap-1.5 mt-0.5">
                                 <Badge
                                   variant={isDebt ? 'destructive' : 'success'}
@@ -2594,22 +2628,41 @@ function DebtsContent() {
             </div>
           </div>
 
-          {/* Description */}
-          <div className="space-y-1">
-            <label htmlFor="form-description" className="text-xs font-semibold text-foreground">
-              Açıklama (Opsiyonel)
-            </label>
-            <Input
-              id="form-description"
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              placeholder={
-                formData.type === 'Alacak'
-                  ? 'Örn: Q4 Hakedişi veya Danışmanlık Bedeli'
-                  : 'Örn: Gencallar Kışlık Alışveriş, Senetli Mont vb.'
-              }
-              className="text-xs"
-            />
+          {/* Description & Scope */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-1 sm:col-span-2">
+              <label htmlFor="form-description" className="text-xs font-semibold text-foreground">
+                Açıklama (Opsiyonel)
+              </label>
+              <Input
+                id="form-description"
+                value={formData.description}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                placeholder={
+                  formData.type === 'Alacak'
+                    ? 'Örn: Q4 Hakedişi veya Danışmanlık Bedeli'
+                    : 'Örn: Gencallar Kışlık Alışveriş, Senetli Mont vb.'
+                }
+                className="text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="form-entity-scope" className="text-xs font-semibold text-foreground">
+                Kapsam
+              </label>
+              <Select
+                id="form-entity-scope"
+                value={formData.entity_scope}
+                onChange={(e) => setFormData({ ...formData, entity_scope: e.target.value as EntityScope })}
+                className="text-xs"
+              >
+                {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </div>
 
           {/* FLAT FORM MODE */}

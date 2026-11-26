@@ -1275,5 +1275,186 @@ export function detectStaleCardStatements(
   return alerts
 }
 
+export type EntityScope = 'personal' | 'startup' | 'shared'
+export type EntityScopeFilter = 'all' | EntityScope
+
+export const ENTITY_SCOPE_LABELS: Record<EntityScope, string> = {
+  personal: 'Kişisel',
+  startup: 'Startup',
+  shared: 'Ortak',
+}
+
+export interface ScopedNetWorthBreakdown {
+  all: NetWorthBreakdown
+  personal: NetWorthBreakdown
+  startup: NetWorthBreakdown
+  shared: NetWorthBreakdown
+}
+
+/**
+ * Normalizes and checks whether a record's entity_scope matches the active scope filter.
+ */
+export function matchesEntityScope(
+  scope: EntityScope | string | null | undefined,
+  filter: EntityScopeFilter
+): boolean {
+  if (filter === 'all') return true
+  const normalized = scope || 'personal'
+  return normalized === filter
+}
+
+/**
+ * Resolves whether a transaction matches a scope filter using analysis_group first,
+ * then falling back to the linked account or card scope when group is Financing/Excluded.
+ */
+export function matchesTransactionScope(
+  tx: {
+    analysis_group?: string | null
+    account_id?: string | null
+    card_id?: string | null
+  },
+  filter: EntityScopeFilter,
+  accountScopes?: Map<string, EntityScope>,
+  cardScopes?: Map<string, EntityScope>
+): boolean {
+  if (filter === 'all') return true
+  if (tx.analysis_group === 'İş') return filter === 'startup'
+  if (tx.analysis_group === 'Kişisel') return filter === 'personal'
+
+  const resolvedScope: EntityScope =
+    (tx.account_id ? accountScopes?.get(tx.account_id) : undefined) ||
+    (tx.card_id ? cardScopes?.get(tx.card_id) : undefined) ||
+    'personal'
+
+  return resolvedScope === filter
+}
+
+/**
+ * Computes net worth across all records and broken down by entity_scope (personal / startup / shared).
+ */
+export function calculateScopedNetWorth(
+  accounts: Array<{ balance: number | null | undefined; entity_scope?: EntityScope | string | null }>,
+  debts: Array<{ type: string; remaining: number | null | undefined; status?: string | null; entity_scope?: EntityScope | string | null }>,
+  cards: Array<{ current_debt: number | null | undefined; entity_scope?: EntityScope | string | null }>,
+  investments?: Array<{ quantity: number | null | undefined; current_price: number | null | undefined; entity_scope?: EntityScope | string | null }>
+): ScopedNetWorthBreakdown {
+  const byScope = (scope: EntityScopeFilter) =>
+    calculateNetWorth(
+      accounts.filter((a) => matchesEntityScope(a.entity_scope, scope)),
+      debts.filter((d) => matchesEntityScope(d.entity_scope, scope)),
+      cards.filter((c) => matchesEntityScope(c.entity_scope, scope)),
+      (investments || []).filter((inv) => matchesEntityScope(inv.entity_scope, scope))
+    )
+
+  return {
+    all: byScope('all'),
+    personal: byScope('personal'),
+    startup: byScope('startup'),
+    shared: byScope('shared'),
+  }
+}
+
+export interface ProjectFinanceSummary {
+  monthlyRecurringBurn: number
+  monthlyRecurringRevenue: number
+  monthlyNetRunRate: number
+  directExpense: number
+  directRevenue: number
+  netPnL: number
+  linkedCounts: {
+    transactions: number
+    subscriptions: number
+    incomes: number
+  }
+}
+
+/**
+ * Pure read-only Mini P&L calculation for a project using attributed transactions,
+ * recurring subscriptions, and incomes. Performs zero side effects.
+ */
+export function calculateProjectFinanceSummary(params: {
+  transactions?: Array<{
+    type?: string | null
+    amount: number | null | undefined
+    analysis_group?: string | null
+  }>
+  subscriptions?: Array<{
+    amount: number | null | undefined
+    period?: string | null
+    currency?: string | null
+    status?: string | null
+    decision?: string | null
+  }>
+  incomes?: Array<{
+    amount: number | null | undefined
+    period?: string | null
+    currency?: string | null
+    status?: string | null
+  }>
+  marketRates?: Record<string, number>
+}): ProjectFinanceSummary {
+  const rates = params.marketRates || {}
+  const txs = params.transactions || []
+  const subs = (params.subscriptions || []).filter(
+    (s) => s.status !== 'İptal' && s.decision !== 'İptal Et'
+  )
+  const incs = (params.incomes || []).filter((i) => i.status !== 'Pasif')
+
+  let monthlyRecurringBurn = 0
+  for (const sub of subs) {
+    const cur = (sub.currency || 'TRY').toUpperCase()
+    const rate = cur === 'TRY' ? 1 : (rates[cur] || 1)
+    const norm = normalizeSubscriptionPeriod(sub.period)
+    if (norm !== 'Tek Seferlik') {
+      monthlyRecurringBurn += calculateSubscriptionEquivalent(sub.amount, norm, cur, rate).monthly
+    }
+  }
+
+  let monthlyRecurringRevenue = 0
+  for (const inc of incs) {
+    const cur = (inc.currency || 'TRY').toUpperCase()
+    const rate = cur === 'TRY' ? 1 : (rates[cur] || 1)
+    const norm = normalizeSubscriptionPeriod(inc.period)
+    if (norm !== 'Tek Seferlik') {
+      monthlyRecurringRevenue += calculateSubscriptionEquivalent(inc.amount, norm, cur, rate).monthly
+    }
+  }
+
+  let directExpense = 0
+  let directRevenue = 0
+  for (const tx of txs) {
+    const amt = Math.abs(Number(tx.amount || 0))
+    if (amt <= 0) continue
+    if (tx.type === 'Harcama' || tx.type === 'Finansman/Masraf') {
+      directExpense += amt
+    } else if (tx.type === 'İade') {
+      directExpense = Math.max(0, directExpense - amt)
+    } else if (tx.type === 'Gelir' || tx.type === 'Tahsilat') {
+      directRevenue += amt
+    }
+  }
+
+  const roundedBurn = round2(monthlyRecurringBurn)
+  const roundedMrr = round2(monthlyRecurringRevenue)
+  const roundedExpense = round2(directExpense)
+  const roundedRevenue = round2(directRevenue)
+
+  return {
+    monthlyRecurringBurn: roundedBurn,
+    monthlyRecurringRevenue: roundedMrr,
+    monthlyNetRunRate: round2(roundedMrr - roundedBurn),
+    directExpense: roundedExpense,
+    directRevenue: roundedRevenue,
+    netPnL: round2(roundedRevenue - roundedExpense),
+    linkedCounts: {
+      transactions: txs.length,
+      subscriptions: subs.length,
+      incomes: incs.length,
+    },
+  }
+}
+
+
+
 
 

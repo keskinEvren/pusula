@@ -14,7 +14,6 @@ import {
   ArrowRight,
   Sparkles,
   ShieldCheck,
-  ShieldAlert,
   Zap,
   Layers,
   ArrowUpRight,
@@ -22,21 +21,18 @@ import {
   Banknote,
   Moon,
   CalendarClock,
+  Sun,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/layout/page-header'
 import { DashboardRoutineStrip } from '@/components/routines/dashboard-routine-strip'
 import { EveningCheckinModal } from '@/components/modals/evening-checkin-modal'
-import { useToast } from '@/lib/toast-context'
-import {
-  type VaultResetRequest,
-  getPendingResetRequest,
-  cancelVaultReset,
-  formatRemainingTime,
-} from '@/lib/credentials-engine'
 
 import {
   calculateNetWorth,
+  calculateScopedNetWorth,
+  matchesEntityScope,
+  matchesTransactionScope,
   projectSixMonthCashLoad,
   calculateIncomeMetrics,
   calculateSubscriptionEquivalent,
@@ -45,7 +41,10 @@ import {
   calculate30DayCashflowRadar,
   detectStaleCardStatements,
   round2,
+  type EntityScope,
+  type EntityScopeFilter,
 } from '@/lib/finance-engine'
+import { EntityScopeFilterControl } from '@/components/ui/entity-scope-badge'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -63,7 +62,6 @@ import type {
 } from '@/types/database'
 
 export default function DashboardPage() {
-  const { toast } = useToast()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cards, setCards] = useState<CardType[]>([])
   const [debts, setDebts] = useState<Debt[]>([])
@@ -75,11 +73,8 @@ export default function DashboardPage() {
   const [incomes, setIncomes] = useState<Income[]>([])
   const [cardTxActivity, setCardTxActivity] = useState<Array<{ card_id: string | null; date: string | null }>>([])
   const [marketRates, setMarketRates] = useState<Record<string, number>>({ USD: 35.0, EUR: 38.0 })
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [loading, setLoading] = useState(true)
-
-  // Kasa Acil Durum Sıfırlama Karantinası State
-  const [vaultResetRequest, setVaultResetRequest] = useState<VaultResetRequest | null>(null)
-  const [remainingTimeDisplay, setRemainingTimeDisplay] = useState('')
   const [isEveningCheckinOpen, setIsEveningCheckinOpen] = useState(false)
 
   useEffect(() => {
@@ -163,45 +158,101 @@ export default function DashboardPage() {
     }
   }, [])
 
-  // Kasa Acil Durum Sıfırlama Karantinası Sayacı
-  useEffect(() => {
-    const checkReset = () => {
-      const pending = getPendingResetRequest()
-      setVaultResetRequest(pending)
-      if (pending) {
-        setRemainingTimeDisplay(formatRemainingTime(pending.target_wiping_at).formatted)
-      }
-    }
-    checkReset()
-    const interval = setInterval(checkReset, 1000)
-    window.addEventListener('pusula:vault-reset-changed', checkReset)
-    return () => {
-      clearInterval(interval)
-      window.removeEventListener('pusula:vault-reset-changed', checkReset)
-    }
-  }, [])
+  // 0. Scope Partitioning (Kişisel / Startup / Ortak)
+  const hasSharedScope = useMemo(
+    () =>
+      accounts.some((a) => a.entity_scope === 'shared') ||
+      cards.some((c) => c.entity_scope === 'shared') ||
+      debts.some((d) => d.entity_scope === 'shared') ||
+      investments.some((i) => i.entity_scope === 'shared') ||
+      incomes.some((inc) => inc.entity_scope === 'shared') ||
+      subscriptions.some((s) => s.entity_scope === 'shared'),
+    [accounts, cards, debts, investments, incomes, subscriptions]
+  )
 
-  const handleCancelVaultReset = () => {
-    cancelVaultReset()
-    setVaultResetRequest(null)
-    toast.success('Kasa sıfırlama karantinası iptal edildi! Kayıtlarınız güvende.')
-  }
+  const hasNonPersonalScope = useMemo(
+    () =>
+      accounts.some((a) => a.entity_scope && a.entity_scope !== 'personal') ||
+      cards.some((c) => c.entity_scope && c.entity_scope !== 'personal') ||
+      debts.some((d) => d.entity_scope && d.entity_scope !== 'personal') ||
+      investments.some((i) => i.entity_scope && i.entity_scope !== 'personal') ||
+      incomes.some((inc) => inc.entity_scope && inc.entity_scope !== 'personal') ||
+      subscriptions.some((s) => s.entity_scope && s.entity_scope !== 'personal'),
+    [accounts, cards, debts, investments, incomes, subscriptions]
+  )
+
+  const scopedAccounts = useMemo(
+    () => accounts.filter((a) => matchesEntityScope(a.entity_scope, scopeFilter)),
+    [accounts, scopeFilter]
+  )
+  const scopedCards = useMemo(
+    () => cards.filter((c) => matchesEntityScope(c.entity_scope, scopeFilter)),
+    [cards, scopeFilter]
+  )
+  const scopedDebts = useMemo(
+    () => debts.filter((d) => matchesEntityScope(d.entity_scope, scopeFilter)),
+    [debts, scopeFilter]
+  )
+  const scopedDebtInstallments = useMemo(() => {
+    const scopedDebtIds = new Set(scopedDebts.map((d) => d.id))
+    return debtInstallments.filter((inst) => scopedDebtIds.has(inst.debt_id))
+  }, [debtInstallments, scopedDebts])
+  const scopedInvestments = useMemo(
+    () => investments.filter((inv) => matchesEntityScope(inv.entity_scope, scopeFilter)),
+    [investments, scopeFilter]
+  )
+  const scopedIncomes = useMemo(
+    () => incomes.filter((inc) => matchesEntityScope(inc.entity_scope, scopeFilter)),
+    [incomes, scopeFilter]
+  )
+  const scopedSubscriptions = useMemo(
+    () => subscriptions.filter((s) => matchesEntityScope(s.entity_scope, scopeFilter)),
+    [subscriptions, scopeFilter]
+  )
+
+  const accountScopeMap = useMemo(
+    () => new Map<string, EntityScope>(accounts.map((a) => [a.id, a.entity_scope || 'personal'])),
+    [accounts]
+  )
+  const cardScopeMap = useMemo(
+    () => new Map<string, EntityScope>(cards.map((c) => [c.id, c.entity_scope || 'personal'])),
+    [cards]
+  )
+  const scopedTransactions = useMemo(
+    () =>
+      transactions.filter((t) =>
+        matchesTransactionScope(t, scopeFilter, accountScopeMap, cardScopeMap)
+      ),
+    [transactions, scopeFilter, accountScopeMap, cardScopeMap]
+  )
+  const scopedCardTxActivity = useMemo(() => {
+    const allowedCardIds = new Set(scopedCards.map((c) => c.id))
+    return cardTxActivity.filter((tx) => tx.card_id && allowedCardIds.has(tx.card_id))
+  }, [cardTxActivity, scopedCards])
+
+  const scopedNetWorthSummary = useMemo(
+    () => calculateScopedNetWorth(accounts, debts, cards, investments),
+    [accounts, debts, cards, investments]
+  )
 
   // 1. Calculations via Pure Financial Engine
   const { totalCash, totalReceivables, totalInvestments, totalCardDebt, totalOtherDebt, totalDebt, netWorth } =
-    useMemo(() => calculateNetWorth(accounts, debts, cards, investments), [accounts, debts, cards, investments])
+    useMemo(
+      () => calculateNetWorth(scopedAccounts, scopedDebts, scopedCards, scopedInvestments),
+      [scopedAccounts, scopedDebts, scopedCards, scopedInvestments]
+    )
 
   // 2. Active Subscriptions & 6-Month Combined Projection (Read-Only)
   const activeSubs = useMemo(
-    () => subscriptions.filter((s) => s.status === 'Aktif' && s.decision !== 'İptal Et'),
-    [subscriptions]
+    () => scopedSubscriptions.filter((s) => s.status === 'Aktif' && s.decision !== 'İptal Et'),
+    [scopedSubscriptions]
   )
 
   // Strictly filter installments to debt obligations ('Borç'), excluding receivable inflows ('Alacak')
   const pendingDebtInstallments = useMemo(() => {
-    const debtMap = new Map(debts.map((d) => [d.id, d.type]))
-    return debtInstallments.filter((inst) => debtMap.get(inst.debt_id) === 'Borç')
-  }, [debtInstallments, debts])
+    const debtMap = new Map(scopedDebts.map((d) => [d.id, d.type]))
+    return scopedDebtInstallments.filter((inst) => debtMap.get(inst.debt_id) === 'Borç')
+  }, [scopedDebtInstallments, scopedDebts])
 
   const cashForecast = useMemo(
     () => projectSixMonthCashLoad(activeSubs, pendingDebtInstallments, 6, marketRates),
@@ -209,7 +260,7 @@ export default function DashboardPage() {
   )
 
   // 3. Monthly Income & Budget Balance (Clean Separation & Double-Counting Guard)
-  const incomeMetrics = useMemo(() => calculateIncomeMetrics(incomes, marketRates), [incomes, marketRates])
+  const incomeMetrics = useMemo(() => calculateIncomeMetrics(scopedIncomes, marketRates), [scopedIncomes, marketRates])
 
   // Declared recurring subscriptions load
   const fixedMonthlyExpenses = useMemo(() => {
@@ -246,7 +297,7 @@ export default function DashboardPage() {
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
     const activeSubNames = new Set(activeSubs.map((s) => s.service.trim().toLowerCase()))
 
-    const monthTxs = transactions.filter((t) => {
+    const monthTxs = scopedTransactions.filter((t) => {
       if (!(t.date || '').startsWith(ym)) return false
       // Exclude debt payments (already tracked under debts / debt_installments)
       if (t.type === 'Borç Ödemesi') return false
@@ -260,7 +311,7 @@ export default function DashboardPage() {
     })
 
     return calculateSpendingBreakdown(monthTxs).totalConsumption
-  }, [transactions, activeSubs])
+  }, [scopedTransactions, activeSubs])
 
   // If card debt is used as fallback, deduct card-billed subscriptions so they aren't double-counted
   const cardSubsEquivalent = useMemo(() => {
@@ -301,19 +352,19 @@ export default function DashboardPage() {
   const cashflowRadar = useMemo(
     () =>
       calculate30DayCashflowRadar({
-        cards,
-        installments: debtInstallments,
-        debts,
+        cards: scopedCards,
+        installments: scopedDebtInstallments,
+        debts: scopedDebts,
         subscriptions: activeSubs,
-        incomes,
+        incomes: scopedIncomes,
         marketRates,
       }),
-    [cards, debtInstallments, debts, activeSubs, incomes, marketRates]
+    [scopedCards, scopedDebtInstallments, scopedDebts, activeSubs, scopedIncomes, marketRates]
   )
 
   const staleCardAlerts = useMemo(
-    () => detectStaleCardStatements(cards, cardTxActivity),
-    [cards, cardTxActivity]
+    () => detectStaleCardStatements(scopedCards, scopedCardTxActivity),
+    [scopedCards, scopedCardTxActivity]
   )
 
   // 7. Capacity rule (Active planning + dev >= 2)
@@ -349,6 +400,15 @@ export default function DashboardPage() {
         description="Finansal durumunuz, yaklaşan ödemeleriniz ve aktif projeleriniz"
         actions={
           <>
+            <Link href="/today" className="flex-1 sm:flex-initial">
+              <Button
+                variant="outline"
+                className="w-full sm:w-auto gap-2 h-9 text-xs border-amber-500/30 text-amber-400 hover:bg-amber-500/10 hover:text-amber-300"
+              >
+                <Sun className="h-4 w-4" />
+                Bugün
+              </Button>
+            </Link>
             <Button
               type="button"
               variant="outline"
@@ -374,44 +434,6 @@ export default function DashboardPage() {
         }
       />
 
-      {/* Acil Durum Kasa Sıfırlama Karantinası Uyarısı */}
-      {vaultResetRequest && vaultResetRequest.is_active && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-rose-300 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in">
-          <div className="flex items-start gap-3">
-            <div className="p-2 bg-rose-500/20 text-rose-400 rounded-lg shrink-0 mt-0.5">
-              <ShieldAlert className="h-5 w-5 animate-pulse" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="font-semibold text-sm text-foreground flex items-center gap-2 flex-wrap">
-                <span className="text-rose-600 dark:text-rose-400 font-bold">Kimlikler & Şifreler Kasası Karantinada</span>
-                <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold">
-                  {remainingTimeDisplay}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground leading-snug">
-                Ana parola unutulduğu için 24 saatlik acil durum sıfırlama karantinası başlatıldı. Bu sürenin sonunda eski çözülemeyen şifreli veriler kalıcı olarak silinecektir.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleCancelVaultReset}
-              className="text-xs border-rose-500/30 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex-1 sm:flex-initial font-semibold"
-            >
-              Talebi İptal Et
-            </Button>
-            <Link href="/credentials" className="flex-1 sm:flex-initial">
-              <Button size="sm" variant="destructive" className="text-xs flex-1 sm:flex-initial font-semibold">
-                Kasaya Git
-              </Button>
-            </Link>
-          </div>
-        </div>
-      )}
-
       {/* 3-Saniyelik Günlük Rutin Şeridi */}
       <DashboardRoutineStrip onOpenEveningCheckin={() => setIsEveningCheckinOpen(true)} />
 
@@ -435,6 +457,40 @@ export default function DashboardPage() {
           </Link>
         </div>
       )}
+
+      {/* Kapsam Filtresi (Tümü / Kişisel / Startup / Ortak) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <EntityScopeFilterControl
+          value={scopeFilter}
+          onChange={setScopeFilter}
+          includeShared={hasSharedScope}
+        />
+
+        {scopeFilter === 'all' && hasNonPersonalScope && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-card px-2.5 py-1">
+              <span className="text-muted-foreground">Kişisel Net:</span>
+              <span className="font-mono font-semibold text-foreground">
+                {formatCurrency(scopedNetWorthSummary.personal.netWorth)}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1">
+              <span className="text-primary">Startup Net:</span>
+              <span className="font-mono font-semibold text-primary">
+                {formatCurrency(scopedNetWorthSummary.startup.netWorth)}
+              </span>
+            </div>
+            {hasSharedScope && (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning/5 px-2.5 py-1">
+                <span className="text-warning">Ortak Net:</span>
+                <span className="font-mono font-semibold text-warning">
+                  {formatCurrency(scopedNetWorthSummary.shared.netWorth)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Linear Tarzı Konsolide KPI Şeridi */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-xl border border-border bg-card shadow-sm">
@@ -465,7 +521,7 @@ export default function DashboardPage() {
               {formatCurrency(totalCash)}
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
-              {accounts.length} banka ve kasa
+              {scopedAccounts.length} banka ve kasa
             </div>
           </div>
         </Link>
@@ -481,7 +537,7 @@ export default function DashboardPage() {
               {formatCurrency(totalInvestments)}
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
-              {investments.length} varlık kalemi
+              {scopedInvestments.length} varlık kalemi
             </div>
           </div>
         </Link>
@@ -497,7 +553,7 @@ export default function DashboardPage() {
               {formatCurrency(totalCardDebt)}
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
-              {cards.length} kart borcu
+              {scopedCards.length} kart borcu
             </div>
           </div>
         </Link>

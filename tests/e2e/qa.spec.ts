@@ -1,7 +1,7 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 
 const fixture = process.env.QA_SUPABASE_URL || 'http://127.0.0.1:54321'
-const routes = ['/', '/accounts', '/agenda', '/cards', '/credentials', '/debts', '/dreams', '/ideas', '/import', '/imports', '/investments', '/journal', '/projects', '/projects/qa-project', '/routines', '/settings', '/subscriptions', '/transactions', '/vault']
+const routes = ['/', '/today', '/accounts', '/agenda', '/cards', '/debts', '/import', '/imports', '/investments', '/journal', '/projects', '/projects/qa-project', '/routines', '/settings', '/subscriptions', '/transactions', '/vault']
 const account = { id: '22222222-2222-4222-8222-222222222222', user_id: '11111111-1111-4111-8111-111111111111', name: 'QA Bank', type: 'vadesiz', balance: 1000, currency: 'TRY' }
 const project = { id: '33333333-3333-4333-8333-333333333333', user_id: account.user_id, name: 'QA Project', slug: 'qa-project', status: 'Planlama', project_type: 'saas', budget_limit: 10000, description: 'QA document' }
 async function reset(request: APIRequestContext, tables = {}) { await request.post(`${fixture}/__qa/reset`, { data: { tables } }) }
@@ -11,7 +11,7 @@ async function login(page: Page) {
   await page.getByLabel('E-posta adresi', { exact: true }).fill('qa@example.test')
   await page.getByLabel('Şifre', { exact: true }).fill('QA-password-123!')
   await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/')
+  await expect(page).toHaveURL((url) => url.pathname === '/today')
 }
 test.beforeEach(async ({ context, request }) => {
   await reset(request)

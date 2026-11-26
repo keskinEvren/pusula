@@ -38,7 +38,7 @@ export default function LoginPage() {
       } else {
         const nextParam =
           typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('next') : null
-        router.push(getSafeRedirectPath(nextParam))
+        router.push(getSafeRedirectPath(nextParam, '/today'))
         router.refresh()
       }
     } catch {

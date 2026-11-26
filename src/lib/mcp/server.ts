@@ -18,7 +18,7 @@ export function createPusulaMcpServer(ctx: McpAuthContext): McpServer {
         prompts: {},
       },
       instructions:
-        'Pusula Kişisel Yönetim & Finans MCP Sunucusu. Şifre kasası (credentials) erişime tamamen kapalıdır. ' +
+        'Pusula Kişisel Yönetim & Finans MCP Sunucusu. ' +
         'Finansal yazma işlemleri atomik veritabanı RPC kurallarıyla korunur; büyük veya belirsiz işlemlerde kullanıcıdan onay/netleştirme isteyin.',
     }
   )

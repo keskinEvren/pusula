@@ -43,7 +43,6 @@ describe('Routines Engine Tests', () => {
     target_days: [1, 2, 3, 4, 5, 6, 7],
     target_duration_minutes: 15,
     minimum_effective_dose: 'Just do it',
-    dream_id: null,
     identity_persona: 'Tester',
     is_active: true,
     order_index: 0,

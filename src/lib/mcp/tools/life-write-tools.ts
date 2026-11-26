@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { AgendaItemUpdate } from '@/types/database'
 import { countWords } from '@/lib/journal-engine'
 import { withMcpAudit } from '../audit'
-import { getTodayIstanbulYmd, invokeAtomicRpc } from '../finance-guardrails'
+import { getTodayIstanbulYmd } from '../finance-guardrails'
 import { mcpErr, mcpOk, type McpAuthContext } from '../types'
 
 function toSlug(input: string): string {
@@ -33,94 +33,17 @@ function toSlug(input: string): string {
 
 export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
   server.registerTool(
-    'create_idea',
-    {
-      title: 'Yeni Fikir Ekle',
-      description: 'Fikir havuzuna yeni bir fikir kaydı ekler.',
-      inputSchema: z.object({
-        title: z.string().min(1).max(200),
-        description: z.string().max(10000).optional(),
-        status: z.enum(['inbox', 'maybe', 'decided', 'killed']).optional(),
-        score: z.number().int().min(1).max(10).optional(),
-        tags: z.array(z.string().max(40)).max(20).optional(),
-      }),
-      annotations: { destructiveHint: false },
-    },
-    async (args) =>
-      withMcpAudit(
-        ctx,
-        { toolName: 'create_idea', scope: 'write:life', input: args, entityType: 'idea' },
-        async () => {
-          const { data, error } = await ctx.supabase
-            .from('ideas')
-            .insert({
-              user_id: ctx.userId,
-              title: args.title.trim(),
-              description: args.description ?? null,
-              status: args.status ?? 'inbox',
-              score: args.score ?? null,
-              tags: args.tags ?? null,
-            })
-            .select()
-            .single()
-
-          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
-          return { result: mcpOk({ success: true, idea: data }), entityId: data.id }
-        }
-      )
-  )
-
-  server.registerTool(
-    'update_idea',
-    {
-      title: 'Fikri Güncelle',
-      description: 'Mevcut bir fikrin başlık, açıklama, durum, puan veya etiketlerini günceller (silmez).',
-      inputSchema: z.object({
-        id: z.string().uuid(),
-        title: z.string().min(1).max(200).optional(),
-        description: z.string().max(10000).nullable().optional(),
-        status: z.enum(['inbox', 'maybe', 'decided', 'killed']).optional(),
-        score: z.number().int().min(1).max(10).nullable().optional(),
-        tags: z.array(z.string().max(40)).max(20).nullable().optional(),
-      }),
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    async (args) =>
-      withMcpAudit(
-        ctx,
-        { toolName: 'update_idea', scope: 'write:life', input: args, entityType: 'idea' },
-        async () => {
-          const { id, ...fields } = args
-          const { data, error } = await ctx.supabase
-            .from('ideas')
-            .update({
-              ...fields,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', id)
-            .eq('user_id', ctx.userId)
-            .select()
-            .maybeSingle()
-
-          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
-          if (!data) return { result: mcpErr('Fikir bulunamadı.'), errorMessage: 'Fikir bulunamadı.' }
-          return { result: mcpOk({ success: true, idea: data }), entityId: data.id }
-        }
-      )
-  )
-
-  server.registerTool(
     'create_project',
     {
       title: 'Yeni Proje Oluştur',
-      description: 'Proje portföyüne yeni bir proje ekler.',
+      description: 'Proje portföyüne veya fikir havuzuna yeni bir kayıt ekler.',
       inputSchema: z.object({
         name: z.string().min(1).max(160),
         slug: z.string().min(1).max(100).optional(),
         summary: z.string().max(400).optional().describe('Projenin 1-2 cümlelik kısa özeti'),
         next_action: z.string().max(240).optional().describe('Projede atılacak bir sonraki somut adım'),
         description: z.string().max(20000).optional(),
-        status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
+        status: z.enum(['Fikir', 'Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
         project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),
         repo_url: z.string().max(500).optional(),
         live_url: z.string().max(500).optional(),
@@ -169,14 +92,14 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
     'update_project',
     {
       title: 'Projeyi Güncelle',
-      description: 'Mevcut bir projenin durumunu, açıklamasını veya bağlantılarını günceller.',
+      description: 'Mevcut bir projenin veya fikrin durumunu, açıklamasını ya da bağlantılarını günceller.',
       inputSchema: z.object({
         id: z.string().uuid(),
         name: z.string().min(1).max(160).optional(),
         summary: z.string().max(400).nullable().optional().describe('Projenin 1-2 cümlelik kısa özeti'),
         next_action: z.string().max(240).nullable().optional().describe('Projede atılacak bir sonraki somut adım'),
         description: z.string().max(20000).nullable().optional(),
-        status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
+        status: z.enum(['Fikir', 'Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
         project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),
         repo_url: z.string().max(500).nullable().optional(),
         live_url: z.string().max(500).nullable().optional(),
@@ -203,52 +126,6 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
           if (error) return { result: mcpErr(error.message), errorMessage: error.message }
           if (!data) return { result: mcpErr('Proje bulunamadı.'), errorMessage: 'Proje bulunamadı.' }
           return { result: mcpOk({ success: true, project: data }), entityId: data.id }
-        }
-      )
-  )
-
-  server.registerTool(
-    'promote_idea_to_project',
-    {
-      title: 'Fikri Projeye Dönüştür',
-      description: 'Mevcut bir fikri atomik RPC ile yeni bir projeye terfi ettirir.',
-      inputSchema: z.object({
-        idea_id: z.string().uuid(),
-        slug: z.string().min(1).max(100).optional(),
-      }),
-      annotations: { destructiveHint: false },
-    },
-    async (args) =>
-      withMcpAudit(
-        ctx,
-        { toolName: 'promote_idea_to_project', scope: 'write:life', input: args, entityType: 'project' },
-        async () => {
-          const { data: idea } = await ctx.supabase
-            .from('ideas')
-            .select('id, title')
-            .eq('id', args.idea_id)
-            .eq('user_id', ctx.userId)
-            .maybeSingle()
-
-          if (!idea) {
-            return { result: mcpErr('Fikir bulunamadı.'), errorMessage: 'Fikir bulunamadı.' }
-          }
-
-          const slug = args.slug ? toSlug(args.slug) : toSlug(idea.title)
-          const rpcRes = await invokeAtomicRpc(ctx, 'fn_promote_idea_to_project_atomic', {
-            idea_id: args.idea_id,
-            slug,
-          })
-
-          if (!rpcRes.success) {
-            const msg = rpcRes.error || 'Fikir projeye dönüştürülemedi.'
-            return { result: mcpErr(msg), errorMessage: msg }
-          }
-
-          return {
-            result: mcpOk(rpcRes),
-            entityId: typeof rpcRes.project_id === 'string' ? rpcRes.project_id : null,
-          }
         }
       )
   )

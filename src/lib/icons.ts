@@ -327,22 +327,3 @@ export const ROUTINE_ICON_CATALOG: IconCatalogCategory[] = [
     ],
   },
 ]
-
-// ---------------------------------------------------------------------------
-// 5. Hedef Ufuk ve Kategori İkon Eşlemeleri
-// ---------------------------------------------------------------------------
-
-export const DREAM_HORIZON_ICONS: Record<string, string> = {
-  horizon_1y: 'flag',
-  horizon_1_3y: 'compass',
-  horizon_3_5y: 'mountain',
-  horizon_lifetime: 'crown',
-}
-
-export const DREAM_CATEGORY_ICONS: Record<string, string> = {
-  'Deneyim & Seyahat': 'globe',
-  'Maddi Hedef': 'gem',
-  'Kariyer & Üretim': 'rocket',
-  'Kişisel Gelişim & Sağlık': 'heart-pulse',
-  Diğer: 'sparkles',
-}

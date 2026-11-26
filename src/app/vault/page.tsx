@@ -131,7 +131,6 @@ function VaultPageContent() {
   const [customPreamble, setCustomPreamble] = useState<string>('')
   const [includeSections, setIncludeSections] = useState<LifeMdSectionOptions>({
     executiveSummary: true,
-    dreamsAndGoals: true,
     projectsAndIdeas: true,
     projectAndIdeaDocs: true,
     routinesAndAgenda: true,
@@ -184,14 +183,11 @@ function VaultPageContent() {
           maps,
           invs,
           projs,
-          ideas,
           agenda,
-          dreams,
           routines,
           rLogs,
           journals,
           imports,
-          credentials,
         ] = await Promise.all([
           fetchAllRows(supabase, 'accounts'),
           fetchAllRows(supabase, 'credit_cards'),
@@ -204,14 +200,11 @@ function VaultPageContent() {
           fetchAllRows(supabase, 'merchant_mappings'),
           fetchAllRows(supabase, 'investments'),
           fetchAllRows(supabase, 'projects'),
-          fetchAllRows(supabase, 'ideas'),
           fetchAllRows(supabase, 'agenda_items'),
-          fetchAllRows(supabase, 'dreams'),
           fetchAllRows(supabase, 'routines'),
           fetchAllRows(supabase, 'routine_logs'),
           fetchAllRows(supabase, 'journal_entries'),
           fetchAllRows(supabase, 'statement_imports'),
-          fetchAllRows(supabase, 'credentials'),
         ])
 
         if (accs) data.accounts = accs
@@ -225,7 +218,6 @@ function VaultPageContent() {
         if (maps) data.merchant_mappings = maps
         if (invs) data.investments = invs
         if (projs) data.projects = projs
-        if (ideas) data.ideas = ideas
         if (agenda) data.agenda_items = agenda
         if (imports) data.statement_imports = imports
 
@@ -245,17 +237,6 @@ function VaultPageContent() {
         else {
           const lInc = localStorage.getItem('pusula_local_incomes')
           if (lInc) try { data.incomes = JSON.parse(lInc) } catch {}
-        }
-
-        if (credentials && credentials.length > 0) data.credentials = credentials
-        else {
-          const lC = localStorage.getItem('pusula_local_credentials')
-          if (lC) try { data.credentials = JSON.parse(lC) } catch {}
-        }
-        if (dreams && dreams.length > 0) data.dreams = dreams
-        else {
-          const lD = localStorage.getItem('pusula_local_dreams')
-          if (lD) try { data.dreams = JSON.parse(lD) } catch {}
         }
 
         if (routines && routines.length > 0) data.routines = routines
@@ -428,12 +409,10 @@ function VaultPageContent() {
         await upsertInChunks(supabase, 'accounts', finalData.accounts)
         await upsertInChunks(supabase, 'credit_cards', finalData.credit_cards)
         await upsertInChunks(supabase, 'projects', finalData.projects)
-        await upsertInChunks(supabase, 'dreams', finalData.dreams)
         await upsertInChunks(supabase, 'investments', finalData.investments)
         await upsertInChunks(supabase, 'merchant_mappings', finalData.merchant_mappings)
         await upsertInChunks(supabase, 'journal_entries', finalData.journal_entries)
         await upsertInChunks(supabase, 'routines', finalData.routines)
-        await upsertInChunks(supabase, 'credentials', finalData.credentials)
 
         setRestoreProgress('Bağlantılı kayıtlar geri yükleniyor (Seviye 2)...')
         await upsertInChunks(supabase, 'statement_imports', finalData.statement_imports)
@@ -441,7 +420,6 @@ function VaultPageContent() {
         await upsertInChunks(supabase, 'debt_installments', finalData.debt_installments)
         await upsertInChunks(supabase, 'subscriptions', finalData.subscriptions)
         await upsertInChunks(supabase, 'incomes', finalData.incomes)
-        await upsertInChunks(supabase, 'ideas', finalData.ideas)
         await upsertInChunks(supabase, 'agenda_items', finalData.agenda_items)
 
         setRestoreProgress('İşlem ve hareket kayıtları geri yükleniyor (Seviye 3)...')
@@ -452,11 +430,9 @@ function VaultPageContent() {
 
       // Yerel kopya yalnızca backend tüm işi doğruladıktan sonra güncellenir.
       setRestoreProgress('Yerel önbellek senkronize ediliyor...')
-      localStorage.setItem('pusula_local_dreams', JSON.stringify(finalData.dreams || []))
       localStorage.setItem('pusula_local_routines', JSON.stringify(finalData.routines || []))
       localStorage.setItem('pusula_local_routine_logs', JSON.stringify(finalData.routine_logs || []))
       localStorage.setItem('pusula_local_journal_entries', JSON.stringify(finalData.journal_entries || []))
-      localStorage.setItem('pusula_local_credentials', JSON.stringify(finalData.credentials || []))
       localStorage.setItem('pusula_local_agenda_items', JSON.stringify(finalData.agenda_items || []))
       localStorage.setItem('pusula_local_investments', JSON.stringify(finalData.investments || []))
       localStorage.setItem('pusula_local_incomes', JSON.stringify(finalData.incomes || []))
@@ -1152,7 +1128,7 @@ function VaultPageContent() {
                     Aktif Bölümler
                   </span>
                   <div className="text-xl font-semibold text-foreground tabular-nums">
-                    {Object.values(includeSections).filter(Boolean).length} / 8
+                    {Object.values(includeSections).filter(Boolean).length} / 7
                   </div>
                   <span className="text-[10px] text-muted-foreground">
                     Modül seçiciler aktif
@@ -1212,13 +1188,12 @@ function VaultPageContent() {
                   <div className="p-3 rounded-xl border border-border/70 bg-muted/20 space-y-2 text-xs">
                     {[
                       { key: 'executiveSummary', label: '1. Yönetici Özeti (Genel Durum)', desc: 'Net varlık, portföy ve modül sayıları' },
-                      { key: 'dreamsAndGoals', label: '2. Vizyon, Hedefler & Hayaller', desc: 'Dreams tablosu, persona matrisi ve başarı notları' },
-                      { key: 'projectsAndIdeas', label: '3. Çalışma: Projeler & Fikirler', desc: 'Projeler, bütçeler ve fikir havuzu tablosu' },
+                      { key: 'projectsAndIdeas', label: '2. Çalışma: Projeler & Fikirler', desc: 'Projeler, bütçeler ve fikir havuzu tablosu' },
                       { key: 'projectAndIdeaDocs', label: '↳ Proje & Fikir Teknik Dokümanları (README/Spec)', desc: 'Genişletilmiş Markdown spec ve teknik dokümanlar' },
-                      { key: 'routinesAndAgenda', label: '4. Günlük Yaşam: Rutinler & Ajanda', desc: 'Alışkanlıklar, loglar ve görevler' },
-                      { key: 'journal', label: '5. Seyir Defteri / Günlük', desc: 'Tüm kişisel günlük kayıtları ve ruh hali' },
-                      { key: 'financialOverview', label: '6. Finansal Varlıklar & Borçlar', desc: 'Hesaplar, kartlar, yatırımlar, abonelikler, taksitler' },
-                      { key: 'transactions', label: '7. Hesap ve Kart Hareketleri', desc: 'Aylık gruplanmış tüm gelir-gider geçmişi' },
+                      { key: 'routinesAndAgenda', label: '3. Günlük Yaşam: Rutinler & Ajanda', desc: 'Alışkanlıklar, loglar ve görevler' },
+                      { key: 'journal', label: '4. Seyir Defteri / Günlük', desc: 'Tüm kişisel günlük kayıtları ve ruh hali' },
+                      { key: 'financialOverview', label: '5. Finansal Varlıklar & Borçlar', desc: 'Hesaplar, kartlar, yatırımlar, abonelikler, taksitler' },
+                      { key: 'transactions', label: '6. Hesap ve Kart Hareketleri', desc: 'Aylık gruplanmış tüm gelir-gider geçmişi' },
                     ].map(({ key, label, desc }) => {
                       const isDocsSubItem = key === 'projectAndIdeaDocs'
                       const isParentDisabled = isDocsSubItem && !includeSections.projectsAndIdeas

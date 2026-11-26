@@ -3,8 +3,6 @@ import {
   ICON_MAP,
   LEGACY_EMOJI_TO_ICON_KEY,
   ROUTINE_ICON_CATALOG,
-  DREAM_HORIZON_ICONS,
-  DREAM_CATEGORY_ICONS,
   resolveIconKey,
   getIconComponent,
 } from '@/lib/icons'
@@ -70,15 +68,6 @@ describe('Central Icons Registry & Resolver (src/lib/icons.ts)', () => {
         expect(item.label).toBeDefined()
         expect(ICON_MAP[item.key]).toBeDefined()
       })
-    })
-  })
-
-  it('6. DREAM_HORIZON_ICONS ve DREAM_CATEGORY_ICONS geçerli ikonlar eşlemelidir', () => {
-    Object.values(DREAM_HORIZON_ICONS).forEach((iconKey) => {
-      expect(ICON_MAP[iconKey]).toBeDefined()
-    })
-    Object.values(DREAM_CATEGORY_ICONS).forEach((iconKey) => {
-      expect(ICON_MAP[iconKey]).toBeDefined()
     })
   })
 })

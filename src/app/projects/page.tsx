@@ -74,11 +74,6 @@ function getProjectType(project: Project): NonNullable<Project['project_type']> 
   if (project.project_type && TYPE_CONFIG[project.project_type]) {
     return project.project_type
   }
-  // Auto-detect client projects if not explicitly set
-  const lower = (project.slug + ' ' + project.name).toLowerCase()
-  if (lower.includes('sarioglu') || lower.includes('sarıoğlu') || lower.includes('emlak')) {
-    return 'client'
-  }
   return 'saas'
 }
 
@@ -98,6 +93,10 @@ function cleanProjectDescription(text: string | null | undefined): string {
     // 6. Normalize multiple spaces and newlines
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function isWorkbenchStatus(status: Project['status']): boolean {
+  return status === 'Planlama' || status === 'Geliştirmede'
 }
 
 function ProjectsContent() {
@@ -169,6 +168,15 @@ function ProjectsContent() {
       const finalSlug = slugify(projectForm.slug || projectForm.name)
       if (!finalSlug) throw new Error('Geçerli bir proje adı ve URL slug girilmelidir.')
 
+      const isTargetWorkbench = isWorkbenchStatus(projectForm.status)
+      const workbenchCount = projects.filter((p) => isWorkbenchStatus(p.status)).length
+      if (isTargetWorkbench && workbenchCount >= 2) {
+        toast.error(
+          'Tezgâh kapasitesi dolu (maksimum 2 proje). Yeni projeyi Fikir Havuzu veya Canlı olarak ekleyin ya da mevcut bir projeyi arşivleyin.'
+        )
+        return
+      }
+
       const { data, error } = await supabase
         .from('projects')
         .insert({
@@ -233,14 +241,12 @@ function ProjectsContent() {
   }
 
   const handleStatusChange = async (projectId: string, newStatus: Project['status']) => {
-    const isTargetWorkbench = newStatus === 'Planlama' || newStatus === 'Geliştirmede'
+    const isTargetWorkbench = isWorkbenchStatus(newStatus)
     const currentlyOnWorkbench = projects.some(
-      (p) => p.id === projectId && (p.status === 'Planlama' || p.status === 'Geliştirmede')
+      (p) => p.id === projectId && isWorkbenchStatus(p.status)
     )
 
-    const activeCount = projects.filter(
-      (p) => p.status === 'Planlama' || p.status === 'Geliştirmede'
-    ).length
+    const activeCount = projects.filter((p) => isWorkbenchStatus(p.status)).length
 
     if (isTargetWorkbench && !currentlyOnWorkbench && activeCount >= 2) {
       toast.error(
@@ -268,9 +274,7 @@ function ProjectsContent() {
 
   // Active Dev Projects on Workbench (Planlama or Geliştirmede)
   const workbenchProjects = useMemo(() => {
-    return projects.filter(
-      (p) => p.status === 'Planlama' || p.status === 'Geliştirmede'
-    )
+    return projects.filter((p) => isWorkbenchStatus(p.status))
   }, [projects])
 
   const isCapacityFull = workbenchProjects.length >= 2
@@ -281,7 +285,8 @@ function ProjectsContent() {
     const workplace = projects.filter((p) => getProjectType(p) === 'workplace').length
     const client = projects.filter((p) => getProjectType(p) === 'client').length
     const internal = projects.filter((p) => getProjectType(p) === 'internal').length
-    return { all: projects.length, saas, workplace, client, internal }
+    const ideas = projects.filter((p) => p.status === 'Fikir').length
+    return { all: projects.length, saas, workplace, client, internal, ideas }
   }, [projects])
 
   // Filtered inventory list
@@ -611,7 +616,18 @@ function ProjectsContent() {
           </div>
 
           {/* Search & Status Filters */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={statusFilter === 'Fikir' ? 'default' : 'outline'}
+              onClick={() => setStatusFilter((prev) => (prev === 'Fikir' ? 'all' : 'Fikir'))}
+              className="h-8 text-xs gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Fikir Havuzu ({categoryCounts.ideas})</span>
+            </Button>
+
             <div className="relative flex-1 sm:w-48">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
@@ -631,6 +647,7 @@ function ProjectsContent() {
               className="h-8 text-xs w-32"
             >
               <option value="all">Tüm Durumlar</option>
+              <option value="Fikir">Fikir Havuzu</option>
               <option value="Canlı">Canlı</option>
               <option value="Geliştirmede">Geliştirmede</option>
               <option value="Planlama">Planlama</option>
@@ -671,6 +688,7 @@ function ProjectsContent() {
                         }
                         className="h-7 text-[11px] py-0 px-1.5 w-28 shrink-0 bg-muted/40 border border-border/50 rounded"
                       >
+                        <option value="Fikir">Fikir</option>
                         <option value="Planlama">Planlama</option>
                         <option value="Geliştirmede">Geliştirmede</option>
                         <option value="Canlı">Canlı</option>
@@ -685,6 +703,16 @@ function ProjectsContent() {
                       </span>
 
                       <div className="flex items-center gap-2">
+                        {project.status === 'Fikir' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleStatusChange(project.id, 'Planlama')}
+                            className="h-7 text-xs px-2 border-primary/40 text-primary hover:bg-primary/10"
+                          >
+                            Tezgâha Al
+                          </Button>
+                        )}
                         {project.live_url && (
                           <a
                             href={project.live_url}
@@ -781,6 +809,7 @@ function ProjectsContent() {
                               }
                               className="h-7 text-xs py-0 px-2 bg-muted/40 border border-border/50 rounded w-32 shrink-0"
                             >
+                              <option value="Fikir">Fikir Havuzu</option>
                               <option value="Planlama">Planlama</option>
                               <option value="Geliştirmede">Geliştirmede</option>
                               <option value="Canlı">Canlı</option>
@@ -793,6 +822,14 @@ function ProjectsContent() {
                                 title="Aktif tezgâhta yer alıyor"
                               >
                                 Tezgâhta
+                              </Badge>
+                            )}
+                            {project.status === 'Fikir' && (
+                              <Badge
+                                variant="muted"
+                                className="text-[10px] px-1.5 py-0 shrink-0 font-medium whitespace-nowrap"
+                              >
+                                Fikir
                               </Badge>
                             )}
                           </div>
@@ -832,6 +869,16 @@ function ProjectsContent() {
 
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {project.status === 'Fikir' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleStatusChange(project.id, 'Planlama')}
+                                className="h-7 text-xs px-2.5 border-primary/40 text-primary hover:bg-primary/10"
+                              >
+                                Tezgâha Al
+                              </Button>
+                            )}
                             <Link href={`/projects/${project.slug}`}>
                               <Button
                                 size="sm"
@@ -884,7 +931,7 @@ function ProjectsContent() {
             <Input
               id="prj-modal-name"
               required
-              placeholder="Örn: Watchpath, Sarıoğlu Grup, KadroPlan"
+              placeholder="Örn: Pusula, KadroPlan, Kurumsal Portal"
               value={projectForm.name}
               onChange={(e) => {
                 const newName = e.target.value
@@ -947,12 +994,22 @@ function ProjectsContent() {
                 }
                 className="text-xs"
               >
+                <option value="Fikir">Fikir Havuzu</option>
                 <option value="Planlama">Planlama (Tezgâhta)</option>
                 <option value="Geliştirmede">Geliştirmede (Tezgâhta)</option>
                 <option value="Canlı">Canlı / Teslim Edildi</option>
               </Select>
             </div>
           </div>
+
+          {(projectForm.status === 'Planlama' || projectForm.status === 'Geliştirmede') && isCapacityFull && (
+            <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-300 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                Tezgâh kapasitesi dolu ({workbenchProjects.length}/2). Önce <strong>Fikir Havuzu</strong> olarak ekleyebilir veya mevcut bir projeyi Canlı/Arşiv yapabilirsiniz.
+              </span>
+            </div>
+          )}
 
           <div className="space-y-1">
             <label htmlFor="prj-modal-live" className="text-xs font-semibold text-muted-foreground">Canlı Site URL (Opsiyonel)</label>

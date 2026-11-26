@@ -13,6 +13,7 @@ describe('Reconciler Tests', () => {
         id: '1',
         user_id: '1',
         type: 'Alacak',
+        entity_scope: 'personal',
         person_or_entity: 'Ahmet Yılmaz',
         principal: 5000,
         past_payments: 0,

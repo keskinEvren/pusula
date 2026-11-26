@@ -15,12 +15,11 @@ function buildLoginRedirectUrl(request: NextRequest) {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Service worker, public assets, cron routes, MCP endpoint and OAuth discovery bypass cookie-based auth
-  const isPublicFile = pathname === '/manifest.json' || pathname === '/icon.svg' || pathname === '/sw.js' || pathname.startsWith('/_next/')
-  const isCronRoute = pathname.startsWith('/api/cron/')
+  // Public assets, MCP endpoint and OAuth discovery bypass cookie-based auth
+  const isPublicFile = pathname === '/manifest.json' || pathname === '/icon.svg' || pathname.startsWith('/_next/')
   const isBearerMcpOrDiscovery = pathname === '/api/mcp' || pathname.startsWith('/.well-known/')
 
-  if (isPublicFile || isCronRoute || isBearerMcpOrDiscovery) {
+  if (isPublicFile || isBearerMcpOrDiscovery) {
     return NextResponse.next({
       request,
     })
@@ -73,7 +72,7 @@ export async function proxy(request: NextRequest) {
 
     if (user && isAuthRoute && !pathname.startsWith('/auth/callback')) {
       const url = request.nextUrl.clone()
-      url.pathname = '/'
+      url.pathname = '/today'
       const redirectResponse = NextResponse.redirect(url)
       supabaseResponse.cookies.getAll().forEach((cookie) => {
         redirectResponse.cookies.set(cookie.name, cookie.value, cookie)
@@ -87,8 +86,6 @@ export async function proxy(request: NextRequest) {
       pathname !== '/signup' &&
       pathname !== '/auth/callback' &&
       pathname !== '/manifest.json' &&
-      pathname !== '/sw.js' &&
-      !pathname.startsWith('/api/cron/') &&
       pathname !== '/api/mcp' &&
       !pathname.startsWith('/.well-known/')
     ) {

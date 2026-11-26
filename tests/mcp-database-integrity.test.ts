@@ -157,17 +157,32 @@ describe('MCP migrations (033, 034), RLS isolation and atomic RPC bridge', () =>
     const subAfter = await db.query<{ sub: string | null }>("select nullif(current_setting('request.jwt.claim.sub', true), '') as sub")
     expect(subAfter.rows[0].sub).toBeNull()
 
-    // Promote idea to project via bridge
-    const ideaId = '66666666-6666-4666-8666-666666666666'
-    await db.query("insert into public.ideas(id, user_id, title, status) values ($1, $2, 'Pusula MCP', 'decided')", [
-      ideaId,
-      userA,
-    ])
-    const promoteRes = await db.query<{ result: { success: boolean; project_id: string } }>(
-      'select public.fn_mcp_invoke_atomic($1, $2, $3::jsonb) as result',
-      [userA, 'fn_promote_idea_to_project_atomic', JSON.stringify({ idea_id: ideaId, slug: 'pusula-mcp' })]
+    // Record project-attributed expense via bridge
+    const projId = '66666666-6666-4666-8666-666666666666'
+    await db.query(
+      "insert into public.projects(id, user_id, name, slug, status, project_type) values ($1, $2, 'Pusula MCP', 'pusula-mcp', 'Geliştirmede', 'saas')",
+      [projId, userA]
     )
-    expect(promoteRes.rows[0].result.success).toBe(true)
-    expect(promoteRes.rows[0].result.project_id).toBeTruthy()
+    const projExpenseRes = await db.query<{ result: { success: boolean; transaction_id: string } }>(
+      'select public.fn_mcp_invoke_atomic($1, $2, $3::jsonb) as result',
+      [
+        userA,
+        'fn_record_expense_atomic',
+        JSON.stringify({
+          date: '2026-11-26',
+          amount: 100,
+          description: 'MCP Sunucu',
+          analysis_group: 'İş',
+          account_id: accA,
+          project_id: projId,
+        }),
+      ]
+    )
+    expect(projExpenseRes.rows[0].result.success).toBe(true)
+    const txProj = await db.query<{ project_id: string | null }>(
+      'select project_id from public.transactions where id = $1',
+      [projExpenseRes.rows[0].result.transaction_id]
+    )
+    expect(txProj.rows[0].project_id).toBe(projId)
   })
 })

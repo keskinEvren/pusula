@@ -220,8 +220,8 @@ export default function OAuthConsentPage() {
                 <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex items-start gap-2.5 text-xs">
                   <Lock className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="text-muted-foreground leading-relaxed">
-                    <span className="font-semibold text-emerald-300">Şifre Kasası İzolasyonu: </span>
-                    <code>credentials</code> tablonuzdaki şifreler ve yıkıcı silme işlemleri hiçbir MCP ajanına açılmaz.
+                    <span className="font-semibold text-emerald-300">Güvenlik İzolasyonu: </span>
+                    Yıkıcı silme ve kasa ezme işlemleri hiçbir MCP ajanına açılmaz.
                     İsterseniz{' '}
                     <Link href="/settings" className="text-primary hover:underline">
                       Ayarlar → MCP

@@ -42,7 +42,7 @@ export default function SignupPage() {
         setSuccess(true)
         setNeedsConfirmation(!data.session)
         if (data.session) {
-          router.push('/')
+          router.push('/today')
           router.refresh()
         }
       }

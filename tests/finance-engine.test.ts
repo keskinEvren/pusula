@@ -947,4 +947,88 @@ describe('finance-engine', () => {
       expect(alerts[1].lastTransactionDate).toBeNull()
     })
   })
+
+  describe('Entity Scope Ayrıştırma (Kişisel / Startup / Ortak)', () => {
+    it('matchesEntityScope varsayılan olarak personal kabul eder ve all filtresini geçirir', async () => {
+      const { matchesEntityScope } = await import('@/lib/finance-engine')
+      expect(matchesEntityScope(undefined, 'all')).toBe(true)
+      expect(matchesEntityScope(null, 'personal')).toBe(true)
+      expect(matchesEntityScope(undefined, 'startup')).toBe(false)
+      expect(matchesEntityScope('startup', 'startup')).toBe(true)
+      expect(matchesEntityScope('shared', 'shared')).toBe(true)
+      expect(matchesEntityScope('shared', 'personal')).toBe(false)
+    })
+
+    it('matchesTransactionScope analiz grubunu önceliklendirir, Hariç/Finansman için hesap/kart kapsamına bakar', async () => {
+      const { matchesTransactionScope } = await import('@/lib/finance-engine')
+      const accScopes = new Map([
+        ['acc-p', 'personal' as const],
+        ['acc-s', 'startup' as const],
+      ])
+      const cardScopes = new Map([
+        ['card-sh', 'shared' as const],
+      ])
+
+      expect(matchesTransactionScope({ analysis_group: 'İş', account_id: 'acc-p' }, 'startup', accScopes, cardScopes)).toBe(true)
+      expect(matchesTransactionScope({ analysis_group: 'Kişisel', account_id: 'acc-s' }, 'personal', accScopes, cardScopes)).toBe(true)
+      expect(matchesTransactionScope({ analysis_group: 'Finansman', account_id: 'acc-s' }, 'startup', accScopes, cardScopes)).toBe(true)
+      expect(matchesTransactionScope({ analysis_group: 'Hariç', card_id: 'card-sh' }, 'shared', accScopes, cardScopes)).toBe(true)
+      expect(matchesTransactionScope({ analysis_group: 'Hariç' }, 'personal', accScopes, cardScopes)).toBe(true)
+      expect(matchesTransactionScope({ analysis_group: 'Hariç' }, 'all', accScopes, cardScopes)).toBe(true)
+    })
+
+    it('calculateScopedNetWorth net varlığı all / personal / startup / shared olarak doğru ayırır', async () => {
+      const { calculateScopedNetWorth } = await import('@/lib/finance-engine')
+      const result = calculateScopedNetWorth(
+        [
+          { balance: 10000, entity_scope: 'personal' },
+          { balance: 25000, entity_scope: 'startup' },
+          { balance: 5000, entity_scope: 'shared' },
+        ],
+        [
+          { type: 'Borç', remaining: 2000, status: 'Açık', entity_scope: 'personal' },
+          { type: 'Alacak', remaining: 4000, status: 'Açık', entity_scope: 'startup' },
+        ],
+        [
+          { current_debt: 3000, entity_scope: 'personal' },
+          { current_debt: 1500, entity_scope: 'startup' },
+        ],
+        [
+          { quantity: 10, current_price: 500, entity_scope: 'personal' },
+        ]
+      )
+
+      expect(result.personal.netWorth).toBe(10000 + 5000 - 2000 - 3000)
+      expect(result.startup.netWorth).toBe(25000 + 4000 - 1500)
+      expect(result.shared.netWorth).toBe(5000)
+      expect(result.all.netWorth).toBe(10000 + 27500 + 5000)
+    })
+
+    it('calculateProjectFinanceSummary projeye atfedilen gider, gelir, MRR ve SaaS burn özetini hesaplar', async () => {
+      const { calculateProjectFinanceSummary } = await import('@/lib/finance-engine')
+      const pnl = calculateProjectFinanceSummary({
+        transactions: [
+          { type: 'Harcama', amount: 1500, analysis_group: 'İş' },
+          { type: 'İade', amount: 300, analysis_group: 'İş' },
+          { type: 'Gelir', amount: 8000, analysis_group: 'İş' },
+        ],
+        subscriptions: [
+          { amount: 20, currency: 'USD', period: 'Aylık', status: 'Aktif', decision: 'Devam' },
+          { amount: 500, currency: 'TRY', period: 'Aylık', status: 'İptal', decision: 'İptal Et' },
+        ],
+        incomes: [
+          { amount: 100, currency: 'USD', period: 'Aylık', status: 'Aktif' },
+        ],
+        marketRates: { USD: 35 },
+      })
+
+      expect(pnl.monthlyRecurringBurn).toBe(700)
+      expect(pnl.monthlyRecurringRevenue).toBe(3500)
+      expect(pnl.monthlyNetRunRate).toBe(2800)
+      expect(pnl.directExpense).toBe(1200)
+      expect(pnl.directRevenue).toBe(8000)
+      expect(pnl.netPnL).toBe(6800)
+      expect(pnl.linkedCounts).toEqual({ transactions: 3, subscriptions: 1, incomes: 1 })
+    })
+  })
 })

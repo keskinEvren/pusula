@@ -1,6 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { calculateNetWorth, calculatePortfolioMetrics } from '@/lib/finance-engine'
+import {
+  calculateNetWorth,
+  calculatePortfolioMetrics,
+  calculateScopedNetWorth,
+} from '@/lib/finance-engine'
 import { generateLifeMarkdown } from '@/lib/life-md-engine'
 import type { PusulaVaultData } from '@/lib/vault-engine'
 import { hasMcpScope } from '../auth'
@@ -21,9 +25,7 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     mappingsRes,
     investmentsRes,
     projectsRes,
-    ideasRes,
     agendaRes,
-    dreamsRes,
     routinesRes,
     routineLogsRes,
     journalRes,
@@ -38,9 +40,7 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     ctx.supabase.from('merchant_mappings').select('*').eq('user_id', uid),
     ctx.supabase.from('investments').select('*').eq('user_id', uid),
     ctx.supabase.from('projects').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
-    ctx.supabase.from('ideas').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
     ctx.supabase.from('agenda_items').select('*').eq('user_id', uid).order('plan_date', { ascending: true }),
-    ctx.supabase.from('dreams').select('*').eq('user_id', uid).order('order_index', { ascending: true }),
     ctx.supabase.from('routines').select('*').eq('user_id', uid).order('order_index', { ascending: true }),
     ctx.supabase.from('routine_logs').select('*').eq('user_id', uid).order('log_date', { ascending: false }).limit(500),
     ctx.supabase.from('journal_entries').select('*').eq('user_id', uid).order('entry_date', { ascending: false }).limit(100),
@@ -53,7 +53,6 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
       ? await ctx.supabase.from('card_statements').select('*').in('card_id', cardIds)
       : { data: [] }
 
-  // GÜVENLİK: credentials ve push_subscriptions kesinlikle dışarıda bırakılır!
   return {
     accounts: accountsRes.data || [],
     credit_cards: cards,
@@ -66,14 +65,11 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     merchant_mappings: mappingsRes.data || [],
     investments: investmentsRes.data || [],
     projects: projectsRes.data || [],
-    ideas: ideasRes.data || [],
     agenda_items: agendaRes.data || [],
-    dreams: dreamsRes.data || [],
     routines: routinesRes.data || [],
     routine_logs: routineLogsRes.data || [],
     journal_entries: journalRes.data || [],
     statement_imports: [],
-    credentials: [],
   }
 }
 
@@ -133,13 +129,13 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           installmentsRes,
           projectsRes,
         ] = await Promise.all([
-          ctx.supabase.from('accounts').select('id, name, type, balance').eq('user_id', uid),
-          ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, status').eq('user_id', uid),
+          ctx.supabase.from('accounts').select('id, name, type, balance, entity_scope').eq('user_id', uid),
+          ctx.supabase.from('debts').select('id, type, person_or_entity, remaining, status, entity_scope').eq('user_id', uid),
           ctx.supabase
             .from('credit_cards')
-            .select('id, bank, card_name, current_debt, statement_debt, minimum_payment, due_date')
+            .select('id, bank, card_name, current_debt, statement_debt, minimum_payment, due_date, entity_scope')
             .eq('user_id', uid),
-          ctx.supabase.from('investments').select('quantity, current_price').eq('user_id', uid),
+          ctx.supabase.from('investments').select('quantity, current_price, entity_scope').eq('user_id', uid),
           ctx.supabase
             .from('agenda_items')
             .select('id, title, plan_date, plan_time, status, project_id')
@@ -168,7 +164,8 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
         const debts = debtsRes.data || []
         const cards = cardsRes.data || []
         const investments = investmentsRes.data || []
-        const netWorth = calculateNetWorth(accounts, debts, cards, investments)
+        const scopedNetWorth = calculateScopedNetWorth(accounts, debts, cards, investments)
+        const netWorth = scopedNetWorth.all
 
         const routineLogsMap = new Map((logsRes.data || []).map((l) => [l.routine_id, l.status]))
         const routines = (routinesRes.data || []).map((r) => ({
@@ -192,6 +189,11 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           result: mcpOk({
             date: today,
             net_worth: netWorth,
+            net_worth_by_scope: {
+              personal: scopedNetWorth.personal,
+              startup: scopedNetWorth.startup,
+              shared: scopedNetWorth.shared,
+            },
             today_agenda: agendaRes.data || [],
             today_routines: {
               total: routines.length,
@@ -215,7 +217,6 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
       description: 'Seçilen modüllere göre Pusula Life.md Markdown özetini üretir (şifre kasası hiçbir zaman dahil edilmez).',
       inputSchema: z.object({
         executiveSummary: z.boolean().optional(),
-        dreamsAndGoals: z.boolean().optional(),
         projectsAndIdeas: z.boolean().optional(),
         projectAndIdeaDocs: z.boolean().optional(),
         routinesAndAgenda: z.boolean().optional(),
@@ -257,11 +258,10 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
     'list_projects_and_ideas',
     {
       title: 'Projeler ve Fikirleri Listele',
-      description: 'Kullanıcının projelerini ve fikir havuzunu opsiyonel durum ve tür filtreleriyle listeler.',
+      description: 'Kullanıcının projelerini (Fikir aşaması dahil) opsiyonel durum ve tür filtreleriyle listeler.',
       inputSchema: z.object({
-        project_status: z.enum(['Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
+        project_status: z.enum(['Fikir', 'Planlama', 'Geliştirmede', 'Canlı', 'Arşiv']).optional(),
         project_type: z.enum(['saas', 'workplace', 'client', 'internal']).optional(),
-        idea_status: z.enum(['inbox', 'maybe', 'decided', 'killed', 'promoted']).optional(),
         query: z.string().optional(),
       }),
       annotations: { readOnlyHint: true },
@@ -269,7 +269,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
     async (args) =>
       withMcpAudit(
         ctx,
-        { toolName: 'list_projects_and_ideas', scope: 'read', input: args, entityType: 'projects_ideas' },
+        { toolName: 'list_projects_and_ideas', scope: 'read', input: args, entityType: 'project' },
         async () => {
           let projectsQ = ctx.supabase
             .from('projects')
@@ -279,26 +279,15 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           if (args.project_status) projectsQ = projectsQ.eq('status', args.project_status)
           if (args.project_type) projectsQ = projectsQ.eq('project_type', args.project_type)
 
-          let ideasQ = ctx.supabase
-            .from('ideas')
-            .select('*')
-            .eq('user_id', ctx.userId)
-            .order('updated_at', { ascending: false })
-          if (args.idea_status) ideasQ = ideasQ.eq('status', args.idea_status)
-
-          const [pRes, iRes] = await Promise.all([projectsQ, ideasQ])
+          const pRes = await projectsQ
           if (pRes.error) return { result: mcpErr(pRes.error.message), errorMessage: pRes.error.message }
-          if (iRes.error) return { result: mcpErr(iRes.error.message), errorMessage: iRes.error.message }
 
           const needle = args.query?.trim().toLocaleLowerCase('tr-TR')
           const projects = (pRes.data || []).filter((p) =>
             needle ? `${p.name} ${p.description || ''}`.toLocaleLowerCase('tr-TR').includes(needle) : true
           )
-          const ideas = (iRes.data || []).filter((i) =>
-            needle ? `${i.title} ${i.description || ''}`.toLocaleLowerCase('tr-TR').includes(needle) : true
-          )
 
-          return { result: mcpOk({ projects, ideas }) }
+          return { result: mcpOk({ projects }) }
         }
       )
   )

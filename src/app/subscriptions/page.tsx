@@ -24,13 +24,22 @@ import {
   TableProperties,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import {
   calculateSubscriptionEquivalent,
   normalizeSubscriptionPeriod,
+  matchesEntityScope,
   safeParseAmount,
   round2,
+  type EntityScope,
+  type EntityScopeFilter,
 } from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import { PageHeader } from '@/components/layout/page-header'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -41,7 +50,7 @@ import { Sheet } from '@/components/ui/sheet'
 import { ViewToggle } from '@/components/ui/view-toggle'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/lib/toast-context'
-import type { CreditCard, Subscription } from '@/types/database'
+import type { CreditCard, Project, Subscription } from '@/types/database'
 
 export type ExpenseCategory =
   | 'Eğlence & Medya'
@@ -56,6 +65,7 @@ export default function SubscriptionsPage() {
   const { toast } = useToast()
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [cards, setCards] = useState<CreditCard[]>([])
+  const [projects, setProjects] = useState<Pick<Project, 'id' | 'name'>[]>([])
   const [loading, setLoading] = useState(true)
 
   // Deletion confirmation
@@ -64,6 +74,7 @@ export default function SubscriptionsPage() {
 
   // Tab filter: 'ALL' | category name | 'ARCHIVED'
   const [activeTab, setActiveTab] = useState<string>('ALL')
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
   // View mode: 'table' | 'grid'
@@ -88,6 +99,8 @@ export default function SubscriptionsPage() {
     category: 'Eğlence & Medya' as ExpenseCategory,
     decision: 'Devam' as StrategicDecision,
     group_type: 'Kişisel' as 'Kişisel' | 'İş',
+    entity_scope: 'personal' as EntityScope,
+    project_id: '',
     amount: '',
     currency: 'TRY',
     period: 'Aylık',
@@ -112,14 +125,16 @@ export default function SubscriptionsPage() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const [{ data: sData, error }, { data: cData }] = await Promise.all([
+      const [{ data: sData, error }, { data: cData }, { data: pData }] = await Promise.all([
         supabase.from('subscriptions').select('*').order('amount', { ascending: false }),
         supabase.from('credit_cards').select('*').order('bank', { ascending: true }),
+        supabase.from('projects').select('id, name').neq('status', 'Arşiv').order('name', { ascending: true }),
       ])
 
       if (error) throw error
       if (sData) setSubscriptions(sData)
       if (cData) setCards(cData)
+      if (pData) setProjects(pData)
     } catch (err) {
       console.error('Error loading subscriptions data:', err)
     } finally {
@@ -130,11 +145,20 @@ export default function SubscriptionsPage() {
   // Open Create Modal
   const handleOpenCreateModal = (prefill?: Partial<typeof form>) => {
     setEditingSub(null)
+    const defaultScope: EntityScope =
+      prefill?.entity_scope ||
+      (prefill?.group_type === 'İş'
+        ? 'startup'
+        : scopeFilter === 'startup' || scopeFilter === 'shared'
+        ? scopeFilter
+        : 'personal')
     setForm({
       service: prefill?.service || '',
       category: prefill?.category || 'Eğlence & Medya',
       decision: prefill?.decision || 'Devam',
-      group_type: prefill?.group_type || 'Kişisel',
+      group_type: prefill?.group_type || (defaultScope === 'startup' ? 'İş' : 'Kişisel'),
+      entity_scope: defaultScope,
+      project_id: prefill?.project_id || '',
       amount: prefill?.amount || '',
       currency: prefill?.currency || 'TRY',
       period: normalizeSubscriptionPeriod(prefill?.period || 'Aylık'),
@@ -158,11 +182,16 @@ export default function SubscriptionsPage() {
       ? (sub.model as ExpenseCategory)
       : 'Diğer'
 
+    const resolvedScope: EntityScope =
+      sub.entity_scope || (sub.group_type === 'İş' ? 'startup' : 'personal')
+
     setForm({
       service: sub.service,
       category,
       decision: (sub.decision as StrategicDecision) || 'Devam',
-      group_type: sub.group_type || 'Kişisel',
+      group_type: sub.group_type || (resolvedScope === 'startup' ? 'İş' : 'Kişisel'),
+      entity_scope: resolvedScope,
+      project_id: sub.project_id || '',
       amount: sub.amount != null ? sub.amount.toString() : '',
       currency: sub.currency || 'TRY',
       period: normalizeSubscriptionPeriod(sub.period),
@@ -193,7 +222,9 @@ export default function SubscriptionsPage() {
 
       const payload = {
         service: form.service.trim(),
-        group_type: form.group_type,
+        group_type: form.entity_scope === 'startup' ? ('İş' as const) : ('Kişisel' as const),
+        entity_scope: form.entity_scope,
+        project_id: form.project_id || null,
         model: form.category,
         amount: Math.max(0, safeParseAmount(form.amount)),
         currency: form.currency || 'TRY',
@@ -289,13 +320,18 @@ export default function SubscriptionsPage() {
   // =========================================================================
   // SAVINGS RADAR CALCULATIONS
   // =========================================================================
+  const scopedSubscriptions = useMemo(
+    () => subscriptions.filter((s) => matchesEntityScope(s.entity_scope, scopeFilter)),
+    [subscriptions, scopeFilter]
+  )
+
   const activeSubs = useMemo(() => {
-    return subscriptions.filter((s) => s.status !== 'İptal' && s.decision !== 'İptal Et')
-  }, [subscriptions])
+    return scopedSubscriptions.filter((s) => s.status !== 'İptal' && s.decision !== 'İptal Et')
+  }, [scopedSubscriptions])
 
   const cancelledSubs = useMemo(() => {
-    return subscriptions.filter((s) => s.status === 'İptal' || s.decision === 'İptal Et')
-  }, [subscriptions])
+    return scopedSubscriptions.filter((s) => s.status === 'İptal' || s.decision === 'İptal Et')
+  }, [scopedSubscriptions])
 
   // Total active monthly load & yearly load
   const totalMonthlyLoad = useMemo(() => {
@@ -470,6 +506,7 @@ export default function SubscriptionsPage() {
 
   return (
     <div className="space-y-6">
+      <FinanceHubTabs group="commitments" />
       <PageHeader
         title="Abonelikler & Sabit Giderler"
         description="Aylık ve yıllık düzenli abonelik ve sabit gider takibi"
@@ -485,6 +522,11 @@ export default function SubscriptionsPage() {
           </Button>
         }
       />
+
+      {/* Kapsam Filtresi */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
+      </div>
 
       {/* Unified Segmented Metric Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-xl border border-border bg-card shadow-sm overflow-hidden">
@@ -734,8 +776,8 @@ export default function SubscriptionsPage() {
                             <div className="font-semibold text-foreground text-xs truncate max-w-[160px]" title={sub.service}>
                               {sub.service}
                             </div>
-                            <div className="text-[10px] text-muted-foreground">
-                              {sub.group_type || 'Kişisel'}
+                            <div className="flex items-center gap-1 mt-0.5">
+                              <EntityScopeBadge scope={sub.entity_scope} />
                             </div>
                           </div>
                         </div>
@@ -1046,7 +1088,7 @@ export default function SubscriptionsPage() {
                 {/* Alt Aksiyon Çubuğu */}
                 <CardContent className="pt-0">
                   <div className="flex items-center justify-between border-t border-border pt-2 text-[11px] text-muted-foreground">
-                    <span>{sub.group_type || 'Kişisel Yaşam Gideri'}</span>
+                    <EntityScopeBadge scope={sub.entity_scope} />
                     <div className="flex items-center gap-1">
                       <Button
                         variant="ghost"
@@ -1267,17 +1309,54 @@ export default function SubscriptionsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="sub-group-type" className="text-xs font-semibold text-muted-foreground">Kapsam</label>
+              <label htmlFor="sub-entity-scope" className="text-xs font-semibold text-muted-foreground">Kapsam</label>
               <Select
-                id="sub-group-type"
-                value={form.group_type}
-                onChange={(e) => setForm({ ...form, group_type: e.target.value as any })}
+                id="sub-entity-scope"
+                value={form.entity_scope}
+                onChange={(e) => {
+                  const nextScope = e.target.value as EntityScope
+                  setForm({
+                    ...form,
+                    entity_scope: nextScope,
+                    group_type: nextScope === 'startup' ? 'İş' : 'Kişisel',
+                  })
+                }}
               >
-                <option value="Kişisel">Kişisel Harcama</option>
-                <option value="İş">İş / Şirket Harcaması</option>
+                {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </Select>
             </div>
           </div>
+
+          {projects.length > 0 && (
+            <div className="space-y-1.5">
+              <label htmlFor="sub-project-id" className="text-xs font-semibold text-muted-foreground">
+                Proje Atıfı (Opsiyonel)
+              </label>
+              <Select
+                id="sub-project-id"
+                value={form.project_id}
+                onChange={(e) => {
+                  const nextProjId = e.target.value
+                  setForm({
+                    ...form,
+                    project_id: nextProjId,
+                    ...(nextProjId ? { entity_scope: 'startup', group_type: 'İş' } : {}),
+                  })
+                }}
+              >
+                <option value="">Proje bağlı değil</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-4 border-t border-border">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>

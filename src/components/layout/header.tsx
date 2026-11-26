@@ -19,10 +19,8 @@ import {
   HandCoins,
   Banknote,
   FolderKanban,
-  Lightbulb,
   ChevronDown,
   TrendingUp,
-  Sparkles,
   Orbit,
   BookOpen,
   CalendarCheck,
@@ -39,22 +37,22 @@ interface HeaderProps {
 
 const ROUTE_LABELS: Record<string, { category: string; title: string }> = {
   '': { category: 'Genel', title: 'Genel Bakış' },
+  today: { category: 'Genel', title: 'Bugün' },
   agenda: { category: 'Çalışma', title: 'Ajanda' },
   journal: { category: 'Kişisel', title: 'Günlük' },
-  dreams: { category: 'Kişisel', title: 'Hedefler' },
   routines: { category: 'Kişisel', title: 'Rutinler' },
   transactions: { category: 'Finans', title: 'Hareketler' },
   import: { category: 'Finans', title: 'Ekstre İçe Aktar' },
   imports: { category: 'Finans', title: 'Ekstre Geçmişi' },
-  accounts: { category: 'Finans', title: 'Hesaplar' },
-  cards: { category: 'Finans', title: 'Kredi Kartları' },
-  debts: { category: 'Finans', title: 'Borç & Alacak' },
-  incomes: { category: 'Finans', title: 'Gelirler' },
-  subscriptions: { category: 'Finans', title: 'Abonelikler' },
-  investments: { category: 'Finans', title: 'Yatırımlar' },
+  assets: { category: 'Finans', title: 'Varlıklar' },
+  accounts: { category: 'Varlıklar', title: 'Hesaplar' },
+  cards: { category: 'Varlıklar', title: 'Kredi Kartları' },
+  investments: { category: 'Varlıklar', title: 'Yatırımlar' },
+  commitments: { category: 'Finans', title: 'Taahhütler' },
+  incomes: { category: 'Taahhütler', title: 'Gelirler' },
+  subscriptions: { category: 'Taahhütler', title: 'Abonelikler' },
+  debts: { category: 'Taahhütler', title: 'Borç & Alacak' },
   projects: { category: 'Çalışma', title: 'Projeler' },
-  ideas: { category: 'Çalışma', title: 'Fikirler' },
-  credentials: { category: 'Kişisel', title: 'Kimlikler & Şifreler' },
   settings: { category: 'Sistem', title: 'Ayarlar' },
   vault: { category: 'Sistem', title: 'Veri & Yedekleme' },
 }
@@ -370,15 +368,7 @@ export function Header({ onOpenMobileMenu, onOpenQuickCapture }: HeaderProps) {
                   className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
                 >
                   <FolderKanban className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Proje</span>
-                </Link>
-                <Link
-                  href="/ideas?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <Lightbulb className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Fikir</span>
+                  <span>Yeni Proje / Fikir</span>
                 </Link>
               </div>
 
@@ -387,14 +377,6 @@ export function Header({ onOpenMobileMenu, onOpenQuickCapture }: HeaderProps) {
                 <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
                   Kişisel
                 </div>
-                <Link
-                  href="/dreams?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Hedef</span>
-                </Link>
                 <Link
                   href="/routines?new=true"
                   onClick={() => setIsQuickAddOpen(false)}

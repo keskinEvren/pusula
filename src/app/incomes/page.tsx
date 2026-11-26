@@ -25,14 +25,23 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { isMissingRelationError } from '@/lib/supabase/mutation'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { formatCurrency, cn } from '@/lib/utils'
 import {
   calculateSubscriptionEquivalent,
   normalizeSubscriptionPeriod,
   calculateIncomeMetrics,
+  matchesEntityScope,
   safeParseAmount,
   round2,
+  type EntityScope,
+  type EntityScopeFilter,
 } from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import { PageHeader } from '@/components/layout/page-header'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -42,7 +51,7 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/lib/toast-context'
-import type { Income } from '@/types/database'
+import type { Income, Project } from '@/types/database'
 
 export type IncomeCategory =
   | 'Maaş & Ücret'
@@ -67,6 +76,7 @@ function IncomesContent() {
   const searchParams = useSearchParams()
   const { toast } = useToast()
   const [incomes, setIncomes] = useState<Income[]>([])
+  const [projects, setProjects] = useState<Pick<Project, 'id' | 'name'>[]>([])
   const [loading, setLoading] = useState(true)
   const [isDbFallback, setIsDbFallback] = useState(false)
 
@@ -76,6 +86,7 @@ function IncomesContent() {
 
   // Sekme ve Arama Filtresi
   const [activeTab, setActiveTab] = useState<string>('ALL')
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
   // Ekleme / Düzenleme Modalı
@@ -87,6 +98,8 @@ function IncomesContent() {
     title: '',
     category: 'Maaş & Ücret' as IncomeCategory,
     income_type: 'Sabit' as IncomeTypeOption,
+    entity_scope: 'personal' as EntityScope,
+    project_id: '',
     amount: '',
     currency: 'TRY',
     period: 'Aylık',
@@ -122,10 +135,11 @@ function IncomesContent() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const incRes = await supabase
-        .from('incomes')
-        .select('*')
-        .order('amount', { ascending: false })
+      const [incRes, projRes] = await Promise.all([
+        supabase.from('incomes').select('*').order('amount', { ascending: false }),
+        supabase.from('projects').select('id, name').neq('status', 'Arşiv').order('name', { ascending: true }),
+      ])
+      if (projRes.data) setProjects(projRes.data)
 
       if (incRes.error && isMissingRelationError(incRes.error)) {
         setIsDbFallback(true)
@@ -169,6 +183,10 @@ function IncomesContent() {
       title: prefill?.title || '',
       category: prefill?.category || 'Maaş & Ücret',
       income_type: prefill?.income_type || 'Sabit',
+      entity_scope:
+        prefill?.entity_scope ||
+        (scopeFilter === 'startup' || scopeFilter === 'shared' ? scopeFilter : 'personal'),
+      project_id: prefill?.project_id || '',
       amount: prefill?.amount || '',
       currency: prefill?.currency || 'TRY',
       period: normalizeSubscriptionPeriod(prefill?.period || 'Aylık'),
@@ -189,6 +207,8 @@ function IncomesContent() {
       title: inc.title,
       category,
       income_type: inc.income_type === 'Değişken' ? 'Değişken' : 'Sabit',
+      entity_scope: inc.entity_scope || 'personal',
+      project_id: inc.project_id || '',
       amount: inc.amount != null ? inc.amount.toString() : '',
       currency: inc.currency || 'TRY',
       period: normalizeSubscriptionPeriod(inc.period),
@@ -219,6 +239,8 @@ function IncomesContent() {
         title: form.title.trim(),
         category: form.category,
         income_type: form.income_type,
+        entity_scope: form.entity_scope,
+        project_id: form.project_id || null,
         amount: Math.max(0, safeParseAmount(form.amount)),
         currency: form.currency || 'TRY',
         period: normalizeSubscriptionPeriod(form.period),
@@ -350,15 +372,20 @@ function IncomesContent() {
   // =========================================================================
   // GELİR & SERBEST BÜTÇE HESAPLAMALARI
   // =========================================================================
-  const metrics = useMemo(() => calculateIncomeMetrics(incomes, marketRates), [incomes, marketRates])
+  const scopedIncomes = useMemo(
+    () => incomes.filter((i) => matchesEntityScope(i.entity_scope, scopeFilter)),
+    [incomes, scopeFilter]
+  )
+
+  const metrics = useMemo(() => calculateIncomeMetrics(scopedIncomes, marketRates), [scopedIncomes, marketRates])
 
   const activeIncomes = useMemo(
-    () => incomes.filter((i) => i.status !== 'Pasif'),
-    [incomes]
+    () => scopedIncomes.filter((i) => i.status !== 'Pasif'),
+    [scopedIncomes]
   )
   const passiveIncomes = useMemo(
-    () => incomes.filter((i) => i.status === 'Pasif'),
-    [incomes]
+    () => scopedIncomes.filter((i) => i.status === 'Pasif'),
+    [scopedIncomes]
   )
 
 
@@ -450,6 +477,7 @@ function IncomesContent() {
 
   return (
     <div className="space-y-6">
+      <FinanceHubTabs group="commitments" />
       <PageHeader
         title="Gelirler & Aylık Kapasite"
         description="Hareketlerden bağımsız olarak maaş, proje, kira ve ek gelir kalemlerinizi tanımlayın."
@@ -487,6 +515,11 @@ function IncomesContent() {
             Yerel Senkronizasyon Aktif
           </Badge>
         )}
+      </div>
+
+      {/* Kapsam Filtresi & 4 Sütunlu Konsolide Gelir Şeridi */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
       </div>
 
       {/* 4 Sütunlu Konsolide Gelir & Bütçe Şeridi */}
@@ -670,9 +703,12 @@ function IncomesContent() {
                           <Icon className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
-                          <CardTitle className="text-base font-semibold truncate" title={inc.title}>
-                            {inc.title}
-                          </CardTitle>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <CardTitle className="text-base font-semibold truncate" title={inc.title}>
+                              {inc.title}
+                            </CardTitle>
+                            <EntityScopeBadge scope={inc.entity_scope} />
+                          </div>
                           <CardDescription className="text-xs truncate flex items-center gap-1.5 mt-0.5">
                             <span>{inc.category}</span>
                             {inc.payday && (
@@ -991,22 +1027,40 @@ function IncomesContent() {
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-muted-foreground block">
-              Ödeme Günü (Opsiyonel)
-            </label>
-            <Select
-              value={form.payday}
-              onChange={(e) => setForm({ ...form, payday: e.target.value })}
-              className="text-xs"
-            >
-              <option value="">Belirtilmedi</option>
-              {Array.from({ length: 31 }, (_, idx) => idx + 1).map((day) => (
-                <option key={day} value={day.toString()}>
-                  Ayın {day}&apos;i
-                </option>
-              ))}
-            </Select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground block">
+                Ödeme Günü (Opsiyonel)
+              </label>
+              <Select
+                value={form.payday}
+                onChange={(e) => setForm({ ...form, payday: e.target.value })}
+                className="text-xs"
+              >
+                <option value="">Belirtilmedi</option>
+                {Array.from({ length: 31 }, (_, idx) => idx + 1).map((day) => (
+                  <option key={day} value={day.toString()}>
+                    Ayın {day}&apos;i
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground block">
+                Kapsam
+              </label>
+              <Select
+                value={form.entity_scope}
+                onChange={(e) => setForm({ ...form, entity_scope: e.target.value as EntityScope })}
+                className="text-xs"
+              >
+                {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -1020,6 +1074,33 @@ function IncomesContent() {
               className="text-xs"
             />
           </div>
+
+          {projects.length > 0 && (
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground block">
+                Proje Atıfı (Opsiyonel)
+              </label>
+              <Select
+                value={form.project_id}
+                onChange={(e) => {
+                  const nextProjId = e.target.value
+                  setForm({
+                    ...form,
+                    project_id: nextProjId,
+                    ...(nextProjId ? { entity_scope: 'startup' } : {}),
+                  })
+                }}
+                className="text-xs"
+              >
+                <option value="">Proje bağlı değil</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2.5 border-t border-border">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>

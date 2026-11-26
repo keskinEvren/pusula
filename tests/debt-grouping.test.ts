@@ -5,6 +5,7 @@ import type { Debt } from '@/types/database'
 function makeDebt(partial: Partial<Debt> & { id: string; person_or_entity: string; type: 'Borç' | 'Alacak' }): Debt {
   return {
     user_id: 'u1',
+    entity_scope: partial.entity_scope ?? 'personal',
     category: 'Ticari',
     description: null,
     principal: partial.principal ?? 1000,

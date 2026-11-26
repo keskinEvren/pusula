@@ -5,23 +5,16 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard,
+  Sun,
   ReceiptText,
-  UploadCloud,
-  CreditCard,
-  Building2,
-  HandCoins,
+  Wallet,
   CalendarClock,
-  Banknote,
   CalendarCheck,
-  TrendingUp,
   FolderKanban,
-  Lightbulb,
   Settings,
   Compass,
-  Sparkles,
   Orbit,
   BookOpen,
-  KeyRound,
   ShieldCheck,
   X,
 } from 'lucide-react'
@@ -43,6 +36,7 @@ const navGroups: NavGroup[] = [
   {
     title: 'Genel',
     items: [
+      { name: 'Bugün', href: '/today', icon: Sun },
       { name: 'Genel Bakış', href: '/', icon: LayoutDashboard },
     ],
   },
@@ -50,29 +44,22 @@ const navGroups: NavGroup[] = [
     title: 'Finans',
     items: [
       { name: 'Hareketler', href: '/transactions', icon: ReceiptText },
-      { name: 'Hesaplar', href: '/accounts', icon: Building2 },
-      { name: 'Kredi Kartları', href: '/cards', icon: CreditCard },
-      { name: 'Yatırımlar', href: '/investments', icon: TrendingUp },
-      { name: 'Borç & Alacak', href: '/debts', icon: HandCoins },
-      { name: 'Gelirler', href: '/incomes', icon: Banknote },
-      { name: 'Abonelikler', href: '/subscriptions', icon: CalendarClock },
+      { name: 'Varlıklar', href: '/accounts', icon: Wallet },
+      { name: 'Taahhütler', href: '/incomes', icon: CalendarClock },
     ],
   },
   {
     title: 'Çalışma',
     items: [
       { name: 'Projeler', href: '/projects', icon: FolderKanban },
-      { name: 'Fikirler', href: '/ideas', icon: Lightbulb },
       { name: 'Ajanda', href: '/agenda', icon: CalendarCheck },
     ],
   },
   {
     title: 'Kişisel',
     items: [
-      { name: 'Hedefler', href: '/dreams', icon: Sparkles },
       { name: 'Rutinler', href: '/routines', icon: Orbit },
       { name: 'Günlük', href: '/journal', icon: BookOpen },
-      { name: 'Kimlikler & Şifreler', href: '/credentials', icon: KeyRound },
     ],
   },
   {
@@ -127,6 +114,28 @@ export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
         pathname.startsWith('/imports')
       )
     }
+    if (href === '/accounts') {
+      return (
+        pathname === '/accounts' ||
+        pathname.startsWith('/accounts/') ||
+        pathname === '/cards' ||
+        pathname.startsWith('/cards/') ||
+        pathname === '/investments' ||
+        pathname.startsWith('/investments/') ||
+        pathname.startsWith('/assets')
+      )
+    }
+    if (href === '/incomes') {
+      return (
+        pathname === '/incomes' ||
+        pathname.startsWith('/incomes/') ||
+        pathname === '/subscriptions' ||
+        pathname.startsWith('/subscriptions/') ||
+        pathname === '/debts' ||
+        pathname.startsWith('/debts/') ||
+        pathname.startsWith('/commitments')
+      )
+    }
     return pathname === href || pathname.startsWith(href + '/')
   }
 
@@ -153,7 +162,7 @@ export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
       >
         {/* Brand Logo & Kapat Butonu */}
         <div className="flex h-16 items-center justify-between border-b border-border px-5 lg:px-6">
-          <Link href="/" className="flex items-center gap-3">
+          <Link href="/today" className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
               <Compass className="h-5 w-5" />
             </div>

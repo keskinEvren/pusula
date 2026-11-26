@@ -19,11 +19,8 @@ describe('route protection', () => {
     expect(response.headers.get('location')).toBe('http://localhost/login')
   })
   it.each([
-    '/sw.js',
     '/manifest.json',
     '/icon.svg',
-    '/api/cron/morning',
-    '/api/cron/evening',
     '/api/mcp',
     '/.well-known/oauth-protected-resource',
   ])(
@@ -40,5 +37,10 @@ describe('route protection', () => {
     expect(response.headers.get('location')).toBe(
       'http://localhost/login?next=%2Fauth%2Foauth%2Fconsent%3Fauthorization_id%3Dreq-123'
     )
+  })
+  it('redirects authenticated visitor on /login to /today', async () => {
+    getUser.mockResolvedValue({ data: { user: { id: 'u1' } } })
+    const response = await proxy(new NextRequest('http://localhost/login'))
+    expect(response.headers.get('location')).toBe('http://localhost/today')
   })
 })

@@ -26,7 +26,7 @@ function buildMockAdminSupabase(options: {
   rpcResult?: Record<string, unknown>
 }) {
   const insertedAudits: Array<Record<string, unknown>> = []
-  const insertedIdeas: Array<Record<string, unknown>> = []
+  const insertedProjects: Array<Record<string, unknown>> = []
   const insertedIdempotency: Array<Record<string, unknown>> = []
   let rpcCalls = 0
 
@@ -46,7 +46,7 @@ function buildMockAdminSupabase(options: {
       limit: () => builder,
       insert: (row: Record<string, unknown>) => {
         if (table === 'mcp_audit_logs') insertedAudits.push(row)
-        if (table === 'ideas') insertedIdeas.push(row)
+        if (table === 'projects') insertedProjects.push(row)
         return {
           select: () => ({
             single: async () => ({
@@ -83,7 +83,7 @@ function buildMockAdminSupabase(options: {
 
   return {
     insertedAudits,
-    insertedIdeas,
+    insertedProjects,
     insertedIdempotency,
     getRpcCalls: () => rpcCalls,
     client: {
@@ -254,8 +254,8 @@ describe('MCP auth, guardrails, and HTTP transport', () => {
           id: 1,
           method: 'tools/call',
           params: {
-            name: 'create_idea',
-            arguments: { title: 'İzinsiz Fikir' },
+            name: 'create_project',
+            arguments: { name: 'İzinsiz Proje' },
           },
         }),
       })
@@ -264,7 +264,7 @@ describe('MCP auth, guardrails, and HTTP transport', () => {
     const deniedPayload = await deniedRes.json()
     expect(deniedPayload.result.isError).toBe(true)
     expect(deniedPayload.result.content[0].text).toContain('Yetki reddedildi')
-    expect(readMock.insertedIdeas).toHaveLength(0)
+    expect(readMock.insertedProjects).toHaveLength(0)
     expect(readMock.insertedAudits[0]?.status).toBe('denied')
 
     // 4. Idempotency replay skips atomic RPC execution

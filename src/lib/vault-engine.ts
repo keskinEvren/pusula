@@ -8,14 +8,11 @@ import type {
   MerchantMapping,
   Investment,
   Project,
-  Idea,
-  Dream,
   Routine,
   RoutineLog,
   JournalEntry,
   StatementImport,
   AgendaItem,
-  Credential,
   DebtInstallment,
   Income,
 } from '@/types/database'
@@ -33,14 +30,11 @@ export interface PusulaVaultData {
   investments: Investment[]
   projects: Project[]
   debt_installments: DebtInstallment[]
-  ideas: Idea[]
   agenda_items: AgendaItem[]
-  dreams: Dream[]
   routines: Routine[]
   routine_logs: RoutineLog[]
   journal_entries: JournalEntry[]
   statement_imports: StatementImport[]
-  credentials: Credential[]
 }
 
 export interface VaultManifest {
@@ -69,14 +63,11 @@ export const EMPTY_VAULT_DATA: PusulaVaultData = {
   investments: [],
   projects: [],
   debt_installments: [],
-  ideas: [],
   agenda_items: [],
-  dreams: [],
   routines: [],
   routine_logs: [],
   journal_entries: [],
   statement_imports: [],
-  credentials: [],
 }
 
 export const VAULT_TABLE_LABELS: Record<keyof PusulaVaultData, { label: string; icon: string; category: string }> = {
@@ -89,15 +80,12 @@ export const VAULT_TABLE_LABELS: Record<keyof PusulaVaultData, { label: string; 
   incomes: { label: 'Gelirler & Kaynaklar', icon: '', category: 'Finans' },
   investments: { label: 'Yatırımlar & Portföy', icon: '', category: 'Finans' },
   merchant_mappings: { label: 'Eşleştirme Kuralları', icon: '', category: 'Finans' },
-  projects: { label: 'Projeler', icon: '', category: 'Çalışma' },
+  projects: { label: 'Projeler & Fikirler', icon: '', category: 'Çalışma' },
   debt_installments: { label: 'Borç Taksitleri', icon: '', category: 'Finans' },
-  ideas: { label: 'Fikirler', icon: '', category: 'Çalışma' },
   agenda_items: { label: 'Ajanda & Odak Masası', icon: '', category: 'Çalışma' },
-  dreams: { label: 'Hedefler & Vizyon', icon: '', category: 'Kişisel' },
   routines: { label: 'Rutinler & Alışkanlıklar', icon: '', category: 'Kişisel' },
   routine_logs: { label: 'Rutin Kayıtları', icon: '', category: 'Kişisel' },
   journal_entries: { label: 'Günlük Kayıtları', icon: '', category: 'Kişisel' },
-  credentials: { label: 'Kimlikler & Şifreler', icon: '', category: 'Kişisel' },
   statement_imports: { label: 'Ekstre Yüklemeleri', icon: '', category: 'Finans' },
 }
 
@@ -118,14 +106,11 @@ export function createVaultPayload(data: Partial<PusulaVaultData>): VaultPayload
     investments: data.investments || [],
     projects: data.projects || [],
     debt_installments: data.debt_installments || [],
-    ideas: data.ideas || [],
     agenda_items: data.agenda_items || [],
-    dreams: data.dreams || [],
     routines: data.routines || [],
     routine_logs: data.routine_logs || [],
     journal_entries: data.journal_entries || [],
     statement_imports: data.statement_imports || [],
-    credentials: data.credentials || [],
   }
 
   const counts: Record<keyof PusulaVaultData, number> = {
@@ -140,14 +125,11 @@ export function createVaultPayload(data: Partial<PusulaVaultData>): VaultPayload
     investments: completeData.investments.length,
     projects: completeData.projects.length,
     debt_installments: completeData.debt_installments.length,
-    ideas: completeData.ideas.length,
     agenda_items: completeData.agenda_items.length,
-    dreams: completeData.dreams.length,
     routines: completeData.routines.length,
     routine_logs: completeData.routine_logs.length,
     journal_entries: completeData.journal_entries.length,
     statement_imports: completeData.statement_imports.length,
-    credentials: completeData.credentials.length,
   }
 
   const total_records = Object.values(counts).reduce((a, b) => a + b, 0)
@@ -222,14 +204,11 @@ export function validateVaultPayload(rawJsonOrObject: unknown): ValidationResult
       investments: Array.isArray(payload.data.investments) ? payload.data.investments : [],
       projects: Array.isArray(payload.data.projects) ? payload.data.projects : [],
       debt_installments: Array.isArray(payload.data.debt_installments) ? payload.data.debt_installments : [],
-      ideas: Array.isArray(payload.data.ideas) ? payload.data.ideas : [],
       agenda_items: Array.isArray(payload.data.agenda_items) ? payload.data.agenda_items : [],
-      dreams: Array.isArray(payload.data.dreams) ? payload.data.dreams : [],
       routines: Array.isArray(payload.data.routines) ? payload.data.routines : [],
       routine_logs: Array.isArray(payload.data.routine_logs) ? payload.data.routine_logs : [],
       journal_entries: Array.isArray(payload.data.journal_entries) ? payload.data.journal_entries : [],
       statement_imports: Array.isArray(payload.data.statement_imports) ? payload.data.statement_imports : [],
-      credentials: Array.isArray(payload.data.credentials) ? payload.data.credentials : [],
     }
 
     const verifiedPayload: VaultPayload = {

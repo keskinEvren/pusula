@@ -40,6 +40,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
           ])
           .optional(),
         analysis_group: AnalysisGroupSchema.optional(),
+        project_id: z.string().uuid().optional(),
         query: z.string().optional(),
         limit: z.number().int().min(1).max(100).optional(),
       }),
@@ -52,7 +53,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
         async () => {
           let q = ctx.supabase
             .from('transactions')
-            .select('id, date, type, description, merchant, amount, analysis_group, account_id, card_id, account_or_card, recurrence')
+            .select('id, date, type, description, merchant, amount, analysis_group, account_id, card_id, project_id, account_or_card, recurrence')
             .eq('user_id', ctx.userId)
             .order('date', { ascending: false })
             .order('created_at', { ascending: false })
@@ -62,6 +63,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
           if (args.end_date) q = q.lte('date', args.end_date)
           if (args.account_id) q = q.eq('account_id', args.account_id)
           if (args.card_id) q = q.eq('card_id', args.card_id)
+          if (args.project_id) q = q.eq('project_id', args.project_id)
           if (args.type) q = q.eq('type', args.type)
           if (args.analysis_group) q = q.eq('analysis_group', args.analysis_group)
 
@@ -94,6 +96,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
         card_name: z.string().optional(),
         merchant: z.string().max(120).optional(),
         analysis_group: AnalysisGroupSchema.optional(),
+        project_id: z.string().uuid().optional().describe('Harcamanın ilişkili olduğu proje/startup ID'),
         idempotency_key: z.string().max(128).optional(),
       }),
       annotations: { destructiveHint: false },
@@ -135,6 +138,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
             merchant: enriched.merchant,
             account_id: target.accountId,
             card_id: target.cardId,
+            project_id: args.project_id ?? null,
           })
 
           if (!rpcRes.success) {
@@ -173,6 +177,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
         account_name: z.string().optional(),
         merchant: z.string().max(120).optional(),
         analysis_group: AnalysisGroupSchema.optional(),
+        project_id: z.string().uuid().optional().describe('Gelirin ilişkili olduğu proje/startup ID'),
         idempotency_key: z.string().max(128).optional(),
       }),
       annotations: { destructiveHint: false },
@@ -212,6 +217,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
             analysis_group: enriched.analysisGroup,
             merchant: enriched.merchant,
             account_id: target.accountId,
+            project_id: args.project_id ?? null,
           })
 
           if (!rpcRes.success) {

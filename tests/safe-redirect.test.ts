@@ -28,6 +28,10 @@ describe('safe-redirect', () => {
       expect(getSafeRedirectPath(null as any)).toBe('/')
       expect(getSafeRedirectPath(undefined as any)).toBe('/')
     })
+    it('özel fallback verildiğinde boş değerlerde onu döner (/today)', () => {
+      expect(getSafeRedirectPath(null, '/today')).toBe('/today')
+      expect(getSafeRedirectPath('https://evil.example', '/today')).toBe('/today')
+    })
     it('reddedilen yollar - URL-encoded bypass %2f%2fevil.example', () => {
       expect(getSafeRedirectPath('%2f%2fevil.example')).toBe('/')
     })

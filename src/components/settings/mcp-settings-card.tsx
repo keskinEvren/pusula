@@ -620,8 +620,7 @@ export function McpSettingsCard() {
           <div className="p-3 rounded-xl border border-amber-500/25 bg-amber-500/5 flex items-start gap-2.5 text-[11px] text-muted-foreground">
             <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
             <span>
-              Güvenlik gereği <strong>Şifre Kasası (credentials)</strong> ve yıkıcı silme / kasa ezme işlemleri MCP
-              katmanına hiçbir yetkiyle açılmaz.
+              Güvenlik gereği <strong>yıkıcı silme ve kasa ezme</strong> işlemleri MCP katmanına hiçbir yetkiyle açılmaz.
             </span>
           </div>
         </CardContent>

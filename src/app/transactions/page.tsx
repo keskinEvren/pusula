@@ -55,13 +55,14 @@ import { SegmentedControl } from '@/components/ui/segmented-control'
 import { HeroCurrencyInput } from '@/components/ui/hero-currency-input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useToast } from '@/lib/toast-context'
-import type { Transaction, CreditCard, Account } from '@/types/database'
+import type { Transaction, CreditCard, Account, Project } from '@/types/database'
 
 function TransactionsContent() {
   const { toast } = useToast()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [cards, setCards] = useState<CreditCard[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [projects, setProjects] = useState<Pick<Project, 'id' | 'name'>[]>([])
   const [loading, setLoading] = useState(true)
 
   // Keyset Pagination & Server-Side States
@@ -201,6 +202,7 @@ function TransactionsContent() {
     merchant: '',
     amount: '',
     analysis_group: 'Kişisel',
+    project_id: '',
   })
 
   // Convert to Recurring (Subscription/Bill/Installment) Modal State
@@ -285,12 +287,14 @@ function TransactionsContent() {
     async function loadMetadata() {
       try {
         const supabase = createClient()
-        const [{ data: crds }, { data: accs }] = await Promise.all([
+        const [{ data: crds }, { data: accs }, { data: prjs }] = await Promise.all([
           supabase.from('credit_cards').select('*'),
           supabase.from('accounts').select('*'),
+          supabase.from('projects').select('id, name').neq('status', 'Arşiv').order('name', { ascending: true }),
         ])
 
         if (crds) setCards(crds)
+        if (prjs) setProjects(prjs)
         if (accs) {
           setAccounts(accs)
           setNewTx((prev) => {
@@ -516,6 +520,7 @@ function TransactionsContent() {
           p_analysis_group: txGroup,
           p_merchant: txMerchant,
           p_account_id: accountId,
+          p_project_id: newTx.project_id || null,
         })
         if (error) throw error
         if (data && !(data as any).success) {
@@ -578,6 +583,7 @@ function TransactionsContent() {
           p_merchant: txMerchant,
           p_account_id: accountId,
           p_card_id: cardId,
+          p_project_id: newTx.project_id || null,
         })
         if (error) throw error
         if (data && !(data as any).success) {
@@ -604,6 +610,7 @@ function TransactionsContent() {
         merchant: '',
         amount: '',
         analysis_group: 'Kişisel',
+        project_id: '',
       })
       resetAndReload()
       if (typeof window !== 'undefined') {
@@ -1302,6 +1309,33 @@ function TransactionsContent() {
               <option value="Gelir">Gelir</option>
             </Select>
           </div>
+
+          {projects.length > 0 && (newTx.type === 'Harcama' || newTx.type === 'Gelir') && (
+            <div className="space-y-1">
+              <label htmlFor="add-tx-project" className="text-xs font-semibold text-foreground">
+                Proje Atıfı (Opsiyonel)
+              </label>
+              <Select
+                id="add-tx-project"
+                value={newTx.project_id}
+                onChange={(e) => {
+                  const nextProjId = e.target.value
+                  setNewTx({
+                    ...newTx,
+                    project_id: nextProjId,
+                    ...(nextProjId && newTx.type === 'Harcama' ? { analysis_group: 'İş' } : {}),
+                  })
+                }}
+              >
+                <option value="">Proje bağlı değil</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2.5 border-t border-border">
             <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>

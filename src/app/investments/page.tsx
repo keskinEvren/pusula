@@ -25,8 +25,21 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { isMissingRelationError, requireMutationData, throwOnSupabaseError } from '@/lib/supabase/mutation'
+import { FinanceHubTabs } from '@/components/layout/finance-hub-tabs'
 import { formatCurrency, cn, isUUID } from '@/lib/utils'
-import { calculatePortfolioMetrics, calculateDcaAverageCost, round2 } from '@/lib/finance-engine'
+import {
+  calculatePortfolioMetrics,
+  calculateDcaAverageCost,
+  matchesEntityScope,
+  round2,
+  type EntityScope,
+  type EntityScopeFilter,
+} from '@/lib/finance-engine'
+import {
+  ENTITY_SCOPE_OPTIONS,
+  EntityScopeBadge,
+  EntityScopeFilterControl,
+} from '@/components/ui/entity-scope-badge'
 import { searchAssetCatalog, type CatalogAsset } from '@/lib/market/assets-catalog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -113,6 +126,8 @@ function InvestmentsContent() {
   const [formName, setFormName] = useState('')
   const [formSymbol, setFormSymbol] = useState('')
   const [formCategory, setFormCategory] = useState<string>('Hisse Senedi (BIST)')
+  const [formEntityScope, setFormEntityScope] = useState<EntityScope>('personal')
+  const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [formInstitution, setFormInstitution] = useState('')
   const [formQuantity, setFormQuantity] = useState('')
   const [formUnitCost, setFormUnitCost] = useState('')
@@ -265,6 +280,7 @@ function InvestmentsContent() {
     setFormName('')
     setFormSymbol('')
     setFormCategory('Hisse Senedi (BIST)')
+    setFormEntityScope(scopeFilter === 'startup' || scopeFilter === 'shared' ? scopeFilter : 'personal')
     setFormInstitution('')
     setFormQuantity('')
     setFormUnitCost('')
@@ -281,6 +297,7 @@ function InvestmentsContent() {
     setFormName(item.name)
     setFormSymbol(item.symbol || '')
     setFormCategory(item.category)
+    setFormEntityScope(item.entity_scope || 'personal')
     setFormInstitution(item.institution || '')
     setFormQuantity(item.quantity.toString())
     setFormUnitCost(item.unit_cost.toString())
@@ -447,6 +464,7 @@ function InvestmentsContent() {
       name: formName,
       symbol: formSymbol.toUpperCase() || null,
       category: formCategory,
+      entity_scope: formEntityScope,
       institution: formInstitution || null,
       quantity: qty,
       unit_cost: cost,
@@ -535,7 +553,9 @@ function InvestmentsContent() {
   }
 
   // Filter & Search
-  const filteredInvestments = investments.filter((inv) => {
+  const scopedInvestments = investments.filter((inv) => matchesEntityScope(inv.entity_scope, scopeFilter))
+
+  const filteredInvestments = scopedInvestments.filter((inv) => {
     const matchesCategory =
       selectedCategory === 'Tümü' || inv.category === selectedCategory
     const matchesSearch =
@@ -547,7 +567,7 @@ function InvestmentsContent() {
   })
 
   // Calculate Metrics
-  const metrics = calculatePortfolioMetrics(investments)
+  const metrics = calculatePortfolioMetrics(scopedInvestments)
 
   if (loading) {
     return (
@@ -566,6 +586,7 @@ function InvestmentsContent() {
 
   return (
     <div className="space-y-6">
+      <FinanceHubTabs group="assets" />
       {/* Top Header */}
       <PageHeader
         title="Yatırımlar & Portföy"
@@ -589,6 +610,11 @@ function InvestmentsContent() {
           </div>
         }
       />
+
+      {/* Scope Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EntityScopeFilterControl value={scopeFilter} onChange={setScopeFilter} />
+      </div>
 
       {/* Unified Segmented Metric Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-xl border border-border bg-card shadow-sm overflow-hidden">
@@ -742,6 +768,7 @@ function InvestmentsContent() {
                             {inv.symbol}
                           </Badge>
                         )}
+                        <EntityScopeBadge scope={inv.entity_scope} />
                       </div>
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1 flex-wrap">
                         <Badge variant="outline" className="text-[11px]">
@@ -886,13 +913,14 @@ function InvestmentsContent() {
                     <tr key={inv.id} className="hover:bg-muted/30 transition-colors">
                       {/* Name & Symbol */}
                       <td className="p-3.5 font-sans">
-                        <div className="font-semibold text-foreground text-xs flex items-center gap-1.5">
+                        <div className="font-semibold text-foreground text-xs flex items-center gap-1.5 flex-wrap">
                           <span>{inv.name}</span>
                           {inv.symbol && (
                             <Badge variant="outline" className="font-mono text-[11px] px-1 py-0">
                               {inv.symbol}
                             </Badge>
                           )}
+                          <EntityScopeBadge scope={inv.entity_scope} />
                         </div>
                         {inv.note && (
                           <div className="text-[11px] text-muted-foreground truncate max-w-[180px] mt-0.5">
@@ -1126,8 +1154,8 @@ function InvestmentsContent() {
             )}
           </div>
 
-          {/* Category & Institution */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Category, Institution & Scope */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label htmlFor="inv-category" className="text-xs font-semibold text-foreground">Kategori</label>
               <Select id="inv-category" value={formCategory} onChange={(e) => setFormCategory(e.target.value)}>
@@ -1146,6 +1174,16 @@ function InvestmentsContent() {
                 onChange={(e) => setFormInstitution(e.target.value)}
                 placeholder="Örn: Midas, Garanti, Fiziki..."
               />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="inv-scope" className="text-xs font-semibold text-foreground">Kapsam</label>
+              <Select id="inv-scope" value={formEntityScope} onChange={(e) => setFormEntityScope(e.target.value as EntityScope)}>
+                {ENTITY_SCOPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
 

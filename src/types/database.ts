@@ -6,6 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+export type EntityScope = 'personal' | 'startup' | 'shared'
+
 export interface Database {
   public: {
     Tables: {
@@ -44,6 +46,7 @@ export interface Database {
           user_id: string
           name: string
           type: string
+          entity_scope: EntityScope
           balance: number
           balance_as_of: string | null
           note: string | null
@@ -60,6 +63,7 @@ export interface Database {
           user_id: string
           name: string
           type?: string
+          entity_scope?: EntityScope
           balance?: number
           balance_as_of?: string | null
           note?: string | null
@@ -76,6 +80,7 @@ export interface Database {
           user_id?: string
           name?: string
           type?: string
+          entity_scope?: EntityScope
           balance?: number
           balance_as_of?: string | null
           note?: string | null
@@ -97,7 +102,7 @@ export interface Database {
           description: string | null
           summary?: string | null
           next_action?: string | null
-          status: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
+          status: 'Fikir' | 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url: string | null
           live_url: string | null
@@ -112,7 +117,7 @@ export interface Database {
           description?: string | null
           summary?: string | null
           next_action?: string | null
-          status?: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
+          status?: 'Fikir' | 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type?: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url?: string | null
           live_url?: string | null
@@ -127,7 +132,7 @@ export interface Database {
           description?: string | null
           summary?: string | null
           next_action?: string | null
-          status?: 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
+          status?: 'Fikir' | 'Planlama' | 'Geliştirmede' | 'Canlı' | 'Arşiv'
           project_type?: 'saas' | 'workplace' | 'client' | 'internal'
           repo_url?: string | null
           live_url?: string | null
@@ -142,6 +147,7 @@ export interface Database {
           bank: string
           card_name: string
           last_four: string | null
+          entity_scope: EntityScope
           current_debt: number
           statement_debt: number
           minimum_payment: number
@@ -158,6 +164,7 @@ export interface Database {
           bank: string
           card_name: string
           last_four?: string | null
+          entity_scope?: EntityScope
           current_debt?: number
           statement_debt?: number
           minimum_payment?: number
@@ -174,6 +181,7 @@ export interface Database {
           bank?: string
           card_name?: string
           last_four?: string | null
+          entity_scope?: EntityScope
           current_debt?: number
           statement_debt?: number
           minimum_payment?: number
@@ -249,6 +257,7 @@ export interface Database {
           type: 'Borç' | 'Alacak'
           category: string
           person_or_entity: string
+          entity_scope: EntityScope
           description: string | null
           principal: number
           past_payments: number
@@ -263,6 +272,7 @@ export interface Database {
           type: 'Borç' | 'Alacak'
           category?: string
           person_or_entity: string
+          entity_scope?: EntityScope
           description?: string | null
           principal?: number
           past_payments?: number
@@ -277,6 +287,7 @@ export interface Database {
           type?: 'Borç' | 'Alacak'
           category?: string
           person_or_entity?: string
+          entity_scope?: EntityScope
           description?: string | null
           principal?: number
           past_payments?: number
@@ -340,6 +351,8 @@ export interface Database {
           user_id: string
           service: string
           group_type: 'Kişisel' | 'İş'
+          entity_scope: EntityScope
+          project_id?: string | null
           model: string
           amount: number
           currency: string
@@ -359,6 +372,8 @@ export interface Database {
           user_id: string
           service: string
           group_type?: 'Kişisel' | 'İş'
+          entity_scope?: EntityScope
+          project_id?: string | null
           model?: string
           amount?: number
           currency?: string
@@ -378,6 +393,8 @@ export interface Database {
           user_id?: string
           service?: string
           group_type?: 'Kişisel' | 'İş'
+          entity_scope?: EntityScope
+          project_id?: string | null
           model?: string
           amount?: number
           currency?: string
@@ -490,6 +507,7 @@ export interface Database {
           classification_confidence: 'high' | 'medium' | 'low' | null
           classification_reason: Json
           import_row_index: number | null
+          project_id?: string | null
           created_at: string
           updated_at: string
         }
@@ -518,6 +536,7 @@ export interface Database {
           classification_confidence?: 'high' | 'medium' | 'low' | null
           classification_reason?: Json
           import_row_index?: number | null
+          project_id?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -546,44 +565,7 @@ export interface Database {
           classification_confidence?: 'high' | 'medium' | 'low' | null
           classification_reason?: Json
           import_row_index?: number | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      ideas: {
-        Row: {
-          id: string
-          user_id: string
-          title: string
-          description: string | null
-          status: 'inbox' | 'maybe' | 'decided' | 'killed' | 'promoted'
-          score: number | null
-          tags: string[] | null
-          promoted_project_id: string | null
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          title: string
-          description?: string | null
-          status?: 'inbox' | 'maybe' | 'decided' | 'killed' | 'promoted'
-          score?: number | null
-          tags?: string[] | null
-          promoted_project_id?: string | null
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          user_id?: string
-          title?: string
-          description?: string | null
-          status?: 'inbox' | 'maybe' | 'decided' | 'killed' | 'promoted'
-          score?: number | null
-          tags?: string[] | null
-          promoted_project_id?: string | null
+          project_id?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -621,6 +603,7 @@ export interface Database {
           name: string
           symbol: string | null
           category: string
+          entity_scope: EntityScope
           institution: string | null
           quantity: number
           unit_cost: number
@@ -637,6 +620,7 @@ export interface Database {
           name: string
           symbol?: string | null
           category: string
+          entity_scope?: EntityScope
           institution?: string | null
           quantity?: number
           unit_cost?: number
@@ -653,6 +637,7 @@ export interface Database {
           name?: string
           symbol?: string | null
           category?: string
+          entity_scope?: EntityScope
           institution?: string | null
           quantity?: number
           unit_cost?: number
@@ -660,68 +645,6 @@ export interface Database {
           currency?: string
           last_price_updated_at?: string | null
           note?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      dreams: {
-        Row: {
-          id: string
-          user_id: string
-          title: string
-          description: string | null
-          identity_persona: string | null
-          motivation_why: string | null
-          horizon: 'horizon_1y' | 'horizon_1_3y' | 'horizon_3_5y' | 'horizon_lifetime'
-          category: string
-          status: 'active' | 'incubating' | 'achieved' | 'archived'
-          next_focus_note: string | null
-          cover_image_url: string | null
-          target_year: string | null
-          achieved_at: string | null
-          achieved_note: string | null
-          achieved_image_url: string | null
-          order_index: number
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          title: string
-          description?: string | null
-          identity_persona?: string | null
-          motivation_why?: string | null
-          horizon?: 'horizon_1y' | 'horizon_1_3y' | 'horizon_3_5y' | 'horizon_lifetime'
-          category?: string
-          status?: 'active' | 'incubating' | 'achieved' | 'archived'
-          next_focus_note?: string | null
-          cover_image_url?: string | null
-          target_year?: string | null
-          achieved_at?: string | null
-          achieved_note?: string | null
-          achieved_image_url?: string | null
-          order_index?: number
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          user_id?: string
-          title?: string
-          description?: string | null
-          identity_persona?: string | null
-          motivation_why?: string | null
-          horizon?: 'horizon_1y' | 'horizon_1_3y' | 'horizon_3_5y' | 'horizon_lifetime'
-          category?: string
-          status?: 'active' | 'incubating' | 'achieved' | 'archived'
-          next_focus_note?: string | null
-          cover_image_url?: string | null
-          target_year?: string | null
-          achieved_at?: string | null
-          achieved_note?: string | null
-          achieved_image_url?: string | null
-          order_index?: number
           updated_at?: string
         }
         Relationships: []
@@ -737,7 +660,6 @@ export interface Database {
           target_days: number[] | null
           target_duration_minutes: number | null
           minimum_effective_dose: string | null
-          dream_id: string | null
           identity_persona: string | null
           is_active: boolean
           order_index: number
@@ -754,7 +676,6 @@ export interface Database {
           target_days?: number[] | null
           target_duration_minutes?: number | null
           minimum_effective_dose?: string | null
-          dream_id?: string | null
           identity_persona?: string | null
           is_active?: boolean
           order_index?: number
@@ -771,7 +692,6 @@ export interface Database {
           target_days?: number[] | null
           target_duration_minutes?: number | null
           minimum_effective_dose?: string | null
-          dream_id?: string | null
           identity_persona?: string | null
           is_active?: boolean
           order_index?: number
@@ -914,86 +834,6 @@ export interface Database {
         }
         Relationships: []
       }
-      credentials: {
-        Row: {
-          id: string
-          user_id: string
-          title: string
-          category: 'login' | 'gaming' | 'card_pin' | 'wifi' | 'identity' | 'license' | 'note'
-          email: string | null
-          username: string | null
-          url: string | null
-          is_favorite: boolean
-          encrypted_payload: string
-          encryption_iv: string
-          encryption_salt: string
-          notes: string | null
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          title: string
-          category: 'login' | 'gaming' | 'card_pin' | 'wifi' | 'identity' | 'license' | 'note'
-          email?: string | null
-          username?: string | null
-          url?: string | null
-          is_favorite?: boolean
-          encrypted_payload: string
-          encryption_iv: string
-          encryption_salt: string
-          notes?: string | null
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          user_id?: string
-          title?: string
-          category?: 'login' | 'gaming' | 'card_pin' | 'wifi' | 'identity' | 'license' | 'note'
-          email?: string | null
-          username?: string | null
-          url?: string | null
-          is_favorite?: boolean
-          encrypted_payload?: string
-          encryption_iv?: string
-          encryption_salt?: string
-          notes?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      push_subscriptions: {
-        Row: {
-          id: string
-          user_id: string
-          endpoint: string
-          p256dh: string
-          auth: string
-          user_agent: string | null
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          user_id: string
-          endpoint: string
-          p256dh: string
-          auth: string
-          user_agent?: string | null
-          created_at?: string
-        }
-        Update: {
-          id?: string
-          user_id?: string
-          endpoint?: string
-          p256dh?: string
-          auth?: string
-          user_agent?: string | null
-          created_at?: string
-        }
-        Relationships: []
-      }
       incomes: {
         Row: {
           id: string
@@ -1001,6 +841,8 @@ export interface Database {
           title: string
           category: string
           income_type: 'Sabit' | 'Değişken'
+          entity_scope: EntityScope
+          project_id?: string | null
           amount: number
           currency: string
           period: string
@@ -1016,6 +858,8 @@ export interface Database {
           title: string
           category?: string
           income_type?: 'Sabit' | 'Değişken'
+          entity_scope?: EntityScope
+          project_id?: string | null
           amount?: number
           currency?: string
           period?: string
@@ -1031,60 +875,14 @@ export interface Database {
           title?: string
           category?: string
           income_type?: 'Sabit' | 'Değişken'
+          entity_scope?: EntityScope
+          project_id?: string | null
           amount?: number
           currency?: string
           period?: string
           payday?: number | null
           status?: 'Aktif' | 'Pasif'
           note?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      notification_preferences: {
-        Row: {
-          user_id: string
-          email: string | null
-          push_enabled: boolean
-          email_enabled: boolean
-          morning_enabled: boolean
-          morning_time: string
-          evening_enabled: boolean
-          evening_time: string
-          weekly_finance_enabled: boolean
-          last_morning_sent_date: string | null
-          last_evening_sent_date: string | null
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          user_id: string
-          email?: string | null
-          push_enabled?: boolean
-          email_enabled?: boolean
-          morning_enabled?: boolean
-          morning_time?: string
-          evening_enabled?: boolean
-          evening_time?: string
-          weekly_finance_enabled?: boolean
-          last_morning_sent_date?: string | null
-          last_evening_sent_date?: string | null
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          user_id?: string
-          email?: string | null
-          push_enabled?: boolean
-          email_enabled?: boolean
-          morning_enabled?: boolean
-          morning_time?: string
-          evening_enabled?: boolean
-          evening_time?: string
-          weekly_finance_enabled?: boolean
-          last_morning_sent_date?: string | null
-          last_evening_sent_date?: string | null
-          created_at?: string
           updated_at?: string
         }
         Relationships: []
@@ -1267,6 +1065,7 @@ export interface Database {
           p_recurrence?: string | null
           p_statement_date?: string | null
           p_import_id?: string | null
+          p_project_id?: string | null
         }
         Returns: Json
       }
@@ -1279,6 +1078,7 @@ export interface Database {
           p_account_id: string
           p_merchant?: string | null
           p_analysis_group?: string | null
+          p_project_id?: string | null
         }
         Returns: Json
       }
@@ -1324,10 +1124,6 @@ export interface Database {
         }
         Returns: Json
       }
-      fn_promote_idea_to_project_atomic: {
-        Args: { p_user_id: string; p_idea_id: string; p_slug: string }
-        Returns: Json
-      }
       fn_restore_vault_replace_atomic: {
         Args: { p_data: Json }
         Returns: Json
@@ -1354,25 +1150,14 @@ export type Debt = Database['public']['Tables']['debts']['Row']
 export type Subscription = Database['public']['Tables']['subscriptions']['Row']
 export type StatementImport = Database['public']['Tables']['statement_imports']['Row']
 export type Transaction = Database['public']['Tables']['transactions']['Row']
-export type Idea = Database['public']['Tables']['ideas']['Row']
 export type MerchantMapping = Database['public']['Tables']['merchant_mappings']['Row']
 export type Investment = Database['public']['Tables']['investments']['Row']
-export type Dream = Database['public']['Tables']['dreams']['Row']
 export type Routine = Database['public']['Tables']['routines']['Row']
 export type RoutineLog = Database['public']['Tables']['routine_logs']['Row']
 export type JournalEntry = Database['public']['Tables']['journal_entries']['Row']
 export type AgendaItem = Database['public']['Tables']['agenda_items']['Row']
 export type AgendaItemInsert = Database['public']['Tables']['agenda_items']['Insert']
 export type AgendaItemUpdate = Database['public']['Tables']['agenda_items']['Update']
-export type Credential = Database['public']['Tables']['credentials']['Row']
-export type CredentialInsert = Database['public']['Tables']['credentials']['Insert']
-export type CredentialUpdate = Database['public']['Tables']['credentials']['Update']
-export type PushSubscriptionRow = Database['public']['Tables']['push_subscriptions']['Row']
-export type PushSubscriptionInsert = Database['public']['Tables']['push_subscriptions']['Insert']
-export type PushSubscriptionUpdate = Database['public']['Tables']['push_subscriptions']['Update']
-export type NotificationPreference = Database['public']['Tables']['notification_preferences']['Row']
-export type NotificationPreferenceInsert = Database['public']['Tables']['notification_preferences']['Insert']
-export type NotificationPreferenceUpdate = Database['public']['Tables']['notification_preferences']['Update']
 export type Income = Database['public']['Tables']['incomes']['Row']
 export type IncomeInsert = Database['public']['Tables']['incomes']['Insert']
 export type IncomeUpdate = Database['public']['Tables']['incomes']['Update']
