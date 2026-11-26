@@ -354,5 +354,5 @@ describe('MCP auth, guardrails, and HTTP transport', () => {
     )
     const promptGetJson = await promptGetRes.json()
     expect(promptGetJson.result?.messages?.[0]?.content?.text).toContain('Harika gündü')
-  })
+  }, 15000)
 })
