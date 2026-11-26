@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
+import { isMissingRelationError } from '@/lib/supabase/mutation'
 import {
   DEFAULT_MAX_SINGLE_TX_AMOUNT,
   DEFAULT_OAUTH_SCOPES,
@@ -33,6 +34,16 @@ export async function GET() {
       .maybeSingle()
 
     if (error) {
+      console.error('MCP settings GET error:', error)
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          {
+            code: 'MCP_MIGRATION_REQUIRED',
+            error: 'MCP tabloları (033/034 migration) bağlı Supabase projesinde henüz oluşturulmamış.',
+          },
+          { status: 503 }
+        )
+      }
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
@@ -105,6 +116,16 @@ export async function PUT(request: Request) {
       .single()
 
     if (error) {
+      console.error('MCP settings GET error:', error)
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          {
+            code: 'MCP_MIGRATION_REQUIRED',
+            error: 'MCP tabloları (033/034 migration) bağlı Supabase projesinde henüz oluşturulmamış.',
+          },
+          { status: 503 }
+        )
+      }
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 

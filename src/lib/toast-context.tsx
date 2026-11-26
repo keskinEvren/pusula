@@ -59,7 +59,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       {/* Toast Render Alanı (Mobilde Bottom Nav Üstü, Masaüstünde Sağ Alt) */}
       <div
-        className="fixed bottom-24 left-4 right-4 sm:bottom-4 sm:right-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto"
+        className="fixed bottom-24 left-4 right-4 sm:bottom-4 sm:right-4 sm:left-auto z-[60] flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto"
       >
         {toasts.map((t) => {
           const Icon =

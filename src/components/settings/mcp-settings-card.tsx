@@ -74,6 +74,9 @@ export function McpSettingsCard() {
   // İptal onay diyaloğu
   const [tokenToRevoke, setTokenToRevoke] = useState<TokenRecord | null>(null)
   const [revoking, setRevoking] = useState(false)
+  const [setupError, setSetupError] = useState<string | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
 
   const mcpEndpointUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/api/mcp` : 'https://pusula.app/api/mcp'
@@ -84,6 +87,7 @@ export function McpSettingsCard() {
 
   async function loadMcpData() {
     setLoading(true)
+    setSetupError(null)
     try {
       const [tokensRes, settingsRes] = await Promise.all([
         fetch('/api/mcp/tokens'),
@@ -92,6 +96,9 @@ export function McpSettingsCard() {
       if (tokensRes.ok) {
         const d = await tokensRes.json()
         setTokens(d.tokens || [])
+      } else {
+        const errBody = await tokensRes.json().catch(() => null)
+        if (errBody?.error) setSetupError(errBody.error)
       }
       if (settingsRes.ok) {
         const d = await settingsRes.json()
@@ -103,6 +110,9 @@ export function McpSettingsCard() {
             oauth_scopes: d.settings.oauth_scopes || ['read', 'write:life'],
           })
         }
+      } else {
+        const errBody = await settingsRes.json().catch(() => null)
+        if (errBody?.error) setSetupError((prev) => prev || errBody.error)
       }
     } catch (err) {
       console.error('Error loading MCP settings:', err)
@@ -152,20 +162,25 @@ export function McpSettingsCard() {
   const handleSaveGuardrails = async (e: React.FormEvent) => {
     e.preventDefault()
     setSavingSettings(true)
+    setSettingsError(null)
     try {
       const res = await fetch('/api/mcp/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast.error(data.error || 'Ayarlar kaydedilemedi.')
+        const msg = data.error || 'Ayarlar kaydedilemedi.'
+        setSettingsError(msg)
+        toast.error(msg)
         return
       }
       toast.success('MCP güvenlik limitleri ve OAuth tavanı kaydedildi.')
     } catch {
-      toast.error('Bağlantı hatası.')
+      const msg = 'Bağlantı hatası.'
+      setSettingsError(msg)
+      toast.error(msg)
     } finally {
       setSavingSettings(false)
     }
@@ -197,6 +212,7 @@ export function McpSettingsCard() {
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault()
     setCreating(true)
+    setCreateError(null)
     try {
       const res = await fetch('/api/mcp/tokens', {
         method: 'POST',
@@ -207,18 +223,23 @@ export function McpSettingsCard() {
           expires_in_days: expiresInDays === 'never' ? null : Number(expiresInDays),
         }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast.error(data.error || 'Anahtar oluşturulamadı.')
+        const msg = data.error || 'Anahtar oluşturulamadı.'
+        setCreateError(msg)
+        toast.error(msg)
         return
       }
       setTokens((prev) => [data.record, ...prev])
       setRevealedToken(data.token)
       setIsCreateOpen(false)
       setTokenName('')
+      setSetupError(null)
       toast.success('Yeni MCP erişim anahtarı oluşturuldu.')
     } catch {
-      toast.error('Bağlantı hatası.')
+      const msg = 'Bağlantı hatası.'
+      setCreateError(msg)
+      toast.error(msg)
     } finally {
       setCreating(false)
     }
@@ -319,7 +340,10 @@ export function McpSettingsCard() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setIsCreateOpen(true)}
+                onClick={() => {
+                  setCreateError(null)
+                  setIsCreateOpen(true)
+                }}
                 className="text-xs h-8 gap-1.5"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -330,6 +354,20 @@ export function McpSettingsCard() {
         </CardHeader>
 
         <CardContent className="p-4 sm:p-5 space-y-5">
+          {setupError && (
+            <div role="alert" className="p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200 flex items-start gap-2.5">
+              <ShieldAlert className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold text-rose-300">MCP Veritabanı Kurulumu Gerekli</div>
+                <p>{setupError}</p>
+                <p className="text-[11px] text-rose-200/80">
+                  Supabase Dashboard → SQL Editor içinde <code>033_mcp_tokens_and_audit.sql</code> ve{' '}
+                  <code>034_mcp_finance_guardrails.sql</code> dosyalarını çalıştırın.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Tek Seferlik Token Uyarısı */}
           {revealedToken && (
             <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 space-y-3">
@@ -377,6 +415,12 @@ export function McpSettingsCard() {
                 {savingSettings ? 'Kaydediliyor...' : 'Limitleri Kaydet'}
               </Button>
             </div>
+
+            {settingsError && (
+              <div role="alert" className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-300">
+                {settingsError}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -592,6 +636,11 @@ export function McpSettingsCard() {
         size="lg"
       >
         <form onSubmit={handleCreateToken} className="space-y-4">
+          {createError && (
+            <div role="alert" className="p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-300">
+              {createError}
+            </div>
+          )}
           <div className="space-y-1">
             <label htmlFor="mcp-token-name" className="text-xs font-semibold text-muted-foreground">
               Anahtar Adı

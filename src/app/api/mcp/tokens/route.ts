@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
+import { isMissingRelationError } from '@/lib/supabase/mutation'
 import { generateMcpToken } from '@/lib/mcp/auth'
 
 const CreateTokenSchema = z.object({
@@ -30,6 +31,16 @@ export async function GET() {
       .order('created_at', { ascending: false })
 
     if (error) {
+      console.error('MCP tokens GET error:', error)
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          {
+            code: 'MCP_MIGRATION_REQUIRED',
+            error: 'MCP tabloları (033/034 migration) bağlı Supabase projesinde henüz oluşturulmamış.',
+          },
+          { status: 503 }
+        )
+      }
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
@@ -84,6 +95,16 @@ export async function POST(request: Request) {
       .single()
 
     if (error) {
+      console.error('MCP tokens GET error:', error)
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          {
+            code: 'MCP_MIGRATION_REQUIRED',
+            error: 'MCP tabloları (033/034 migration) bağlı Supabase projesinde henüz oluşturulmamış.',
+          },
+          { status: 503 }
+        )
+      }
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 

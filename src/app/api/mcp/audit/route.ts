@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isMissingRelationError } from '@/lib/supabase/mutation'
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +31,16 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await q
     if (error) {
+      console.error('MCP audit GET error:', error)
+      if (isMissingRelationError(error)) {
+        return NextResponse.json(
+          {
+            code: 'MCP_MIGRATION_REQUIRED',
+            error: 'MCP tabloları (033/034 migration) bağlı Supabase projesinde henüz oluşturulmamış.',
+          },
+          { status: 503 }
+        )
+      }
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
