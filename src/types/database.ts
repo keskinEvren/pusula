@@ -51,11 +51,6 @@ export interface Database {
           balance: number
           balance_as_of: string | null
           note: string | null
-          interest_rate: number | null
-          withholding_tax_rate: number | null
-          reserved_base_amount: number | null
-          maturity_date: string | null
-          last_yield_applied_at: string | null
           created_at: string
           updated_at: string
         }
@@ -68,11 +63,6 @@ export interface Database {
           balance?: number
           balance_as_of?: string | null
           note?: string | null
-          interest_rate?: number | null
-          withholding_tax_rate?: number | null
-          reserved_base_amount?: number | null
-          maturity_date?: string | null
-          last_yield_applied_at?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -85,11 +75,6 @@ export interface Database {
           balance?: number
           balance_as_of?: string | null
           note?: string | null
-          interest_rate?: number | null
-          withholding_tax_rate?: number | null
-          reserved_base_amount?: number | null
-          maturity_date?: string | null
-          last_yield_applied_at?: string | null
           updated_at?: string
         }
         Relationships: []

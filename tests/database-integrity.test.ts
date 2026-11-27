@@ -773,61 +773,59 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
       .toEqual([{ entity_scope: 'startup' }])
   })
 
-  it('migration 031: accounts table supports yield, rate, withholdings, reserve, and maturity columns', async () => {
+  it('migration 039: fixes fn_commit_statement_import_atomic observed_balance snapshot and drops Damla yield columns', async () => {
     await asUser(userA)
-    const accId = '33333333-3333-4333-8333-333333333333'
-    await db.query(
-      `insert into accounts(id, user_id, name, type, balance, interest_rate, withholding_tax_rate, reserved_base_amount, maturity_date, last_yield_applied_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [accId, userA, 'VakıfBank ARI', 'gunluk_birikim', 50000, 49.00, 10.00, 2500.00, '2026-12-31', '2026-11-05']
+
+    // 1. Bank account summary_only import creates new account + records observed_balance snapshot + updates balance
+    const summaryPayload = {
+      user_id: userA,
+      import_type: 'bank_account',
+      bank: 'Vakıf Katılım Vadesiz',
+      file_name: 'Hesap Hareketleri.pdf',
+      file_hash: 'hash-vk-summary-1',
+      idempotency_key: 'idem-vk-summary-1',
+      parser_version: 'v1',
+      summary_only: true,
+      observed_date: '2026-11-27',
+      closing_balance: 78667.68,
+      transactions: [],
+    }
+    const importRes = await db.query<{ result: { success: boolean; import_id: string } }>(
+      'select fn_commit_statement_import_atomic($1::jsonb) as result',
+      [JSON.stringify(summaryPayload)]
     )
+    expect(importRes.rows[0].result.success).toBe(true)
 
-    const row = await db.query(
-      `select name, type, balance, interest_rate, withholding_tax_rate, reserved_base_amount, maturity_date::text, last_yield_applied_at::text
-       from accounts where id = $1`,
-      [accId]
+    const accRes = await db.query<{ id: string; balance: string; balance_as_of: string }>(
+      `select id, balance, balance_as_of::text from accounts where user_id = $1 and name = 'Vakıf Katılım Vadesiz'`,
+      [userA]
     )
+    expect(accRes.rows).toHaveLength(1)
+    expect(accRes.rows[0].balance).toBe('78667.68')
+    expect(accRes.rows[0].balance_as_of).toBe('2026-11-27')
 
-    expect(row.rows).toEqual([
-      {
-        name: 'VakıfBank ARI',
-        type: 'gunluk_birikim',
-        balance: '50000.00',
-        interest_rate: '49.00',
-        withholding_tax_rate: '10.00',
-        reserved_base_amount: '2500.00',
-        maturity_date: '2026-12-31',
-        last_yield_applied_at: '2026-11-05',
-      },
-    ])
-
-    // Apply yield via fn_record_income_atomic and update last_yield_applied_at
-    const incomeRes = await db.query<{ result: { success: boolean; transaction_id: string } }>(
-      'select fn_record_income_atomic($1, $2, $3, $4, $5, $6, $7) as result',
-      [userA, '2026-11-06', 57.39, 'VakıfBank ARI — Günlük Birikim Getirisi (Damla)', 'Kişisel', 'Mevduat / Faiz Getirisi', accId]
+    const snapRes = await db.query<{ observed_balance: string; applied: boolean }>(
+      `select observed_balance, applied from account_balance_snapshots where account_id = $1`,
+      [accRes.rows[0].id]
     )
-    expect(incomeRes.rows[0].result.success).toBe(true)
+    expect(snapRes.rows).toEqual([{ observed_balance: '78667.68', applied: true }])
 
-    await db.query('update accounts set last_yield_applied_at = $1 where id = $2 and user_id = $3', ['2026-11-06', accId, userA])
+    // 2. Same-day different closing balance must reject
+    await expect(
+      db.query('select fn_commit_statement_import_atomic($1::jsonb) as result', [
+        JSON.stringify({
+          ...summaryPayload,
+          account_id: accRes.rows[0].id,
+          file_hash: 'hash-vk-summary-2',
+          idempotency_key: 'idem-vk-summary-2',
+          closing_balance: 79000.0,
+        }),
+      ])
+    ).rejects.toThrow()
 
-    const updatedRow = await db.query(
-      `select balance, last_yield_applied_at::text from accounts where id = $1`,
-      [accId]
-    )
-    expect(updatedRow.rows).toEqual([
-      {
-        balance: '50057.39',
-        last_yield_applied_at: '2026-11-06',
-      },
-    ])
-
-    // RLS: User B cannot modify User A's yield fields or account
-    await asUser(userB)
-    const updateAttempt = await db.query(
-      `update accounts set interest_rate = 0 where id = $1`,
-      [accId]
-    )
-    expect(updateAttempt.affectedRows).toBe(0)
+    // 3. Dropped yield columns reject inserts/selects cleanly
+    await expect(db.query('select interest_rate from accounts limit 1')).rejects.toThrow()
+    await expect(db.query('select last_yield_applied_at from accounts limit 1')).rejects.toThrow()
   })
 
   it('migration 038: supports TRY, USD, EUR, GRAM_ALTIN, CEYREK_ALTIN on debts and normalizes legacy backups', async () => {
