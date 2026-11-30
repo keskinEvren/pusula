@@ -13,6 +13,7 @@ import { createClient } from '@/lib/supabase/client'
 import { isMissingRelationError } from '@/lib/supabase/mutation'
 import { matchMerchant } from '@/lib/parser/merchant-matcher'
 import {
+  FALLBACK_SPENDING_CATEGORY,
   SPENDING_CATEGORIES,
   SPENDING_CATEGORY_STYLES,
   buildMonthlySpendingMatrix,
@@ -166,7 +167,7 @@ export function SpendingMatrixView({
   const uncategorizedCandidatesCount = useMemo(
     () =>
       filteredSourceTransactions.filter((tx) => {
-        if (normalizeSpendingCategory(tx.category) && tx.category !== 'Diğer') return false
+        if (normalizeSpendingCategory(tx.category)) return false
         const match = matchMerchant(tx.description || tx.merchant || '', mappings)
         return Boolean(match.category)
       }).length,
@@ -178,13 +179,13 @@ export function SpendingMatrixView({
     try {
       const supabase = createClient()
       const targets = filteredSourceTransactions.filter(
-        (tx) => !normalizeSpendingCategory(tx.category) || tx.category === 'Diğer'
+        (tx) => !normalizeSpendingCategory(tx.category)
       )
 
       const groupedByCategory = new Map<SpendingCategory, string[]>()
       for (const tx of targets) {
         const match = matchMerchant(tx.description || tx.merchant || '', mappings)
-        if (match.category && match.category !== 'Diğer') {
+        if (match.category) {
           const arr = groupedByCategory.get(match.category) || []
           arr.push(tx.id)
           groupedByCategory.set(match.category, arr)
@@ -359,7 +360,7 @@ export function SpendingMatrixView({
     if (!drillCell) return []
     return filteredSourceTransactions.filter((tx) => {
       const m = (tx.date || '').slice(0, 7)
-      const cat = normalizeSpendingCategory(tx.category) || 'Diğer'
+      const cat = normalizeSpendingCategory(tx.category) || FALLBACK_SPENDING_CATEGORY
       return m === drillCell.month && cat === drillCell.category
     })
   }, [drillCell, filteredSourceTransactions])
@@ -539,7 +540,7 @@ export function SpendingMatrixView({
                       aria-label={`${group.displayName} kategorisi`}
                     >
                       <option value="">Kategori seç...</option>
-                      {SPENDING_CATEGORIES.filter((c) => c !== 'Diğer').map((cat) => (
+                      {SPENDING_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
                           {cat}
                         </option>
@@ -692,7 +693,7 @@ export function SpendingMatrixView({
             </p>
           ) : (
             drillTransactions.map((tx) => {
-              const currentCat = normalizeSpendingCategory(tx.category) || 'Diğer'
+              const currentCat = normalizeSpendingCategory(tx.category) || FALLBACK_SPENDING_CATEGORY
               const card = tx.card_id ? cardMap.get(tx.card_id) : undefined
               const account = tx.account_id ? accountMap.get(tx.account_id) : undefined
               const sourceLabel = card

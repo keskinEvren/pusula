@@ -1,37 +1,33 @@
 import { round2 } from '@/lib/finance-engine'
 
 export const SPENDING_CATEGORIES = [
-  'Süpermarket & Market',
+  'Market',
   'Yeme & İçme',
-  'Online Abonelik & SaaS',
-  'Online Alışveriş & Perakende',
-  'Giyim & Aksesuar',
-  'Ulaşım & Akaryakıt',
-  'Fatura & İletişim',
-  'Sağlık & Spor',
-  'Eğitim & Sınav',
+  'Alışveriş & Giyim',
+  'Ev & Faturalar',
+  'Ulaşım',
+  'Sağlık & Bakım',
+  'Abonelikler',
+  'Eğitim & Gelişim',
   'Eğlence & Seyahat',
-  'Ev & Kira / Aidat',
-  'Finansman & Vergi',
-  'Diğer',
+  'Finansman & Diğer',
 ] as const
 
 export type SpendingCategory = (typeof SPENDING_CATEGORIES)[number]
 
+export const FALLBACK_SPENDING_CATEGORY: SpendingCategory = 'Finansman & Diğer'
+
 export const SPENDING_CATEGORY_STYLES: Record<SpendingCategory, string> = {
-  'Süpermarket & Market': 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
+  Market: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
   'Yeme & İçme': 'border-amber-500/30 bg-amber-500/10 text-amber-400',
-  'Online Abonelik & SaaS': 'border-primary/30 bg-primary/10 text-primary',
-  'Online Alışveriş & Perakende': 'border-violet-500/30 bg-violet-500/10 text-violet-400',
-  'Giyim & Aksesuar': 'border-pink-500/30 bg-pink-500/10 text-pink-400',
-  'Ulaşım & Akaryakıt': 'border-sky-500/30 bg-sky-500/10 text-sky-400',
-  'Fatura & İletişim': 'border-cyan-500/30 bg-cyan-500/10 text-cyan-400',
-  'Sağlık & Spor': 'border-rose-500/30 bg-rose-500/10 text-rose-400',
-  'Eğitim & Sınav': 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400',
+  'Alışveriş & Giyim': 'border-violet-500/30 bg-violet-500/10 text-violet-400',
+  'Ev & Faturalar': 'border-cyan-500/30 bg-cyan-500/10 text-cyan-400',
+  Ulaşım: 'border-sky-500/30 bg-sky-500/10 text-sky-400',
+  'Sağlık & Bakım': 'border-rose-500/30 bg-rose-500/10 text-rose-400',
+  Abonelikler: 'border-primary/30 bg-primary/10 text-primary',
+  'Eğitim & Gelişim': 'border-indigo-500/30 bg-indigo-500/10 text-indigo-400',
   'Eğlence & Seyahat': 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-400',
-  'Ev & Kira / Aidat': 'border-teal-500/30 bg-teal-500/10 text-teal-400',
-  'Finansman & Vergi': 'border-orange-500/30 bg-orange-500/10 text-orange-400',
-  Diğer: 'border-border bg-muted/40 text-muted-foreground',
+  'Finansman & Diğer': 'border-orange-500/30 bg-orange-500/10 text-orange-400',
 }
 
 const VALID_CATEGORY_SET = new Set<string>(SPENDING_CATEGORIES)
@@ -57,6 +53,8 @@ export function normalizeMerchantKey(
   if (!raw) return ''
 
   let cleaned = raw
+    // PDF kontrol karakterlerini (\u0010, \u0017 vb.) boşlukla değiştir
+    .replace(/[\u0000-\u001f]+/g, ' ')
     // Başta ekstre işlem tarihi: "20/09 MAVİ JEANS..." veya "06/07 IYZICO/..."
     .replace(/^\d{2}\/\d{2}(?:\/\d{2,4})?\s+/i, '')
     // Başta "Sonradan Taksit "
@@ -222,8 +220,9 @@ export function buildMonthlySpendingMatrix(
     const isRefund = tx.type === 'İade' || rawAmount < 0
     const signed = isRefund ? -Math.abs(rawAmount) : Math.abs(rawAmount)
 
-    const resolvedCategory = normalizeSpendingCategory(tx.category) || 'Diğer'
-    if (!tx.category || resolvedCategory === 'Diğer') {
+    const normalized = normalizeSpendingCategory(tx.category)
+    const resolvedCategory = normalized || FALLBACK_SPENDING_CATEGORY
+    if (!normalized) {
       uncategorizedCount++
     }
     totalTransactionsCount++
@@ -272,7 +271,7 @@ export function buildMonthlySpendingMatrix(
     }
   })
 
-  // Harcaması olan kategorileri üstte tut (Diğer ve Finansman & Vergi dahil, 0 olanlar en altta)
+  // Harcaması olan kategorileri üstte tut (Finansman & Diğer dahil, 0 olanlar en altta)
   rows.sort((a, b) => {
     if (a.total === 0 && b.total !== 0) return 1
     if (b.total === 0 && a.total !== 0) return -1
@@ -319,7 +318,7 @@ export function groupUncategorizedMerchants(
   for (const tx of transactions || []) {
     if (!isSpendingTransaction(tx)) continue
     const cat = normalizeSpendingCategory(tx.category)
-    if (cat && cat !== 'Diğer') continue
+    if (cat) continue
 
     const key = normalizeMerchantKey(tx.description, tx.merchant)
     if (!key) continue

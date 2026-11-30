@@ -35,41 +35,41 @@ const DEFAULT_PATTERNS: BuiltInMerchantPattern[] = [
   { pattern: /D[ÖO]V[İI]Z\s*ALI[ŞS]/i, name: 'Döviz Alımı', group: 'Hariç', category: null, type: 'Transfer' },
 
   // 2. Financing / Interest / Banking Fees & Tax
-  { pattern: /FA[İI]Z|BSMV|KKDF|GEC[İI]KME|AKD[İI]/i, name: 'Banka Faiz / Masraf', group: 'Finansman', category: 'Finansman & Vergi', type: 'Finansman/Masraf' },
-  { pattern: /RIHTIM VE VERASET|VERG[İI]\s*DA[İI]RES[İI]|VERASET/i, name: 'Rıhtım ve Veraset V.D.', group: 'Kişisel', category: 'Finansman & Vergi' },
+  { pattern: /FA[İI]Z|BSMV|KKDF|GEC[İI]KME|AKD[İI]/i, name: 'Banka Faiz / Masraf', group: 'Finansman', category: 'Finansman & Diğer', type: 'Finansman/Masraf' },
+  { pattern: /RIHTIM VE VERASET|VERG[İI]\s*DA[İI]RES[İI]|VERASET/i, name: 'Rıhtım ve Veraset V.D.', group: 'Kişisel', category: 'Finansman & Diğer' },
 
   // 3. Supermarkets / Groceries
-  { pattern: /B[İI]M\b|\bB\s+M\b/i, name: 'BİM', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /A101\b/i, name: 'A101', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /[ŞS]OK\b|\b12037\b/i, name: 'ŞOK', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /HAKMAR/i, name: 'Hakmar Market', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /M[İI]GROS/i, name: 'Migros', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /F[İI]LE/i, name: 'File Market', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /CARREFOUR/i, name: 'CarrefourSA', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /TARIM\s*KRED/i, name: 'Tarım Kredi Kooperatifi', group: 'Kişisel', category: 'Süpermarket & Market' },
+  { pattern: /B[İI]M\b|\bB\s+M\b/i, name: 'BİM', group: 'Kişisel', category: 'Market' },
+  { pattern: /A101\b/i, name: 'A101', group: 'Kişisel', category: 'Market' },
+  { pattern: /[ŞS]OK\b|\b12037\b/i, name: 'ŞOK', group: 'Kişisel', category: 'Market' },
+  { pattern: /HAKMAR/i, name: 'Hakmar Market', group: 'Kişisel', category: 'Market' },
+  { pattern: /M[İI]GROS/i, name: 'Migros', group: 'Kişisel', category: 'Market' },
+  { pattern: /F[İI]LE/i, name: 'File Market', group: 'Kişisel', category: 'Market' },
+  { pattern: /CARREFOUR/i, name: 'CarrefourSA', group: 'Kişisel', category: 'Market' },
+  { pattern: /TARIM\s*KRED/i, name: 'Tarım Kredi Kooperatifi', group: 'Kişisel', category: 'Market' },
 
   // 4. Tech / Software / Subscriptions & SaaS
-  { pattern: /CURSOR/i, name: 'Cursor Pro', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /OPENAI|CHATGPT/i, name: 'ChatGPT Plus (OpenAI)', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /GAMMA\.APP/i, name: 'Gamma App', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /FACEBK|FACEBOOK/i, name: 'Meta / Facebook Ads', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /GOOGLE.*WORKSPACE/i, name: 'Google Workspace', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /GOOGLE.*WHATSAPP/i, name: 'WhatsApp Business', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /GOOGLE\s*\*?\s*GOOGLE\*?\s*ONE|GOOGLE\s+ONE/i, name: 'Google One', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /CANVA/i, name: 'Canva', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /YENGE[ÇC]\.CO/i, name: 'Yengeç.co Entegrasyon', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /HOSTINGER/i, name: 'Hostinger', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /AWS|AMAZON WEB/i, name: 'AWS Cloud', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /VERCEL/i, name: 'Vercel', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /SUPABASE/i, name: 'Supabase', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /GITHUB/i, name: 'GitHub', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /CLAUDE|ANTHROPIC/i, name: 'Anthropic Claude', group: 'İş', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /MICROSOFT\*STORE|MICROSOFT\s*365/i, name: 'Microsoft Store', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /SPOTIFY/i, name: 'Spotify', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /NETFLIX/i, name: 'Netflix', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /YOUTUBE/i, name: 'YouTube Premium', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
-  { pattern: /APPLE\.COM/i, name: 'Apple', group: 'Kişisel', category: 'Online Abonelik & SaaS' },
-  { pattern: /AMAZON.*PRIME/i, name: 'Amazon Prime', group: 'Kişisel', category: 'Online Abonelik & SaaS', recurrence: 'Düzenli' },
+  { pattern: /CURSOR/i, name: 'Cursor Pro', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /OPENAI|CHATGPT/i, name: 'ChatGPT Plus (OpenAI)', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /GAMMA\.APP/i, name: 'Gamma App', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /FACEBK|FACEBOOK/i, name: 'Meta / Facebook Ads', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /GOOGLE.*WORKSPACE/i, name: 'Google Workspace', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /GOOGLE.*WHATSAPP/i, name: 'WhatsApp Business', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /GOOGLE\s*\*?\s*GOOGLE\*?\s*ONE|GOOGLE\s+ONE/i, name: 'Google One', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /CANVA/i, name: 'Canva', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /YENGE[ÇC]\.CO/i, name: 'Yengeç.co Entegrasyon', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /HOSTINGER/i, name: 'Hostinger', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /AWS|AMAZON WEB/i, name: 'AWS Cloud', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /VERCEL/i, name: 'Vercel', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /SUPABASE/i, name: 'Supabase', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /GITHUB/i, name: 'GitHub', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /CLAUDE|ANTHROPIC/i, name: 'Anthropic Claude', group: 'İş', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /MICROSOFT\*STORE|MICROSOFT\s*365/i, name: 'Microsoft Store', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /SPOTIFY/i, name: 'Spotify', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /NETFLIX/i, name: 'Netflix', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /YOUTUBE/i, name: 'YouTube Premium', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
+  { pattern: /APPLE\.COM/i, name: 'Apple', group: 'Kişisel', category: 'Abonelikler' },
+  { pattern: /AMAZON.*PRIME/i, name: 'Amazon Prime', group: 'Kişisel', category: 'Abonelikler', recurrence: 'Düzenli' },
 
   // 5. Food & Cafe (specific before generic marketplaces)
   { pattern: /TRENDYOL\s*YEMEK/i, name: 'Trendyol Yemek', group: 'Kişisel', category: 'Yeme & İçme' },
@@ -89,60 +89,59 @@ const DEFAULT_PATTERNS: BuiltInMerchantPattern[] = [
   { pattern: /\bP\s+DEM\b|P[İI]DEM/i, name: 'Pidem', group: 'Kişisel', category: 'Yeme & İçme' },
   { pattern: /EMAAR[-\s]*B[ÜU]FE/i, name: 'Emaar Büfe', group: 'Kişisel', category: 'Yeme & İçme' },
 
-  // 6. Clothing & Accessories
-  { pattern: /DER[İI]MOD/i, name: 'Derimod', group: 'Kişisel', category: 'Giyim & Aksesuar' },
-  { pattern: /GENCALLAR/i, name: 'Gencallar Giyim', group: 'Kişisel', category: 'Giyim & Aksesuar' },
-  { pattern: /MAV[İI]\s*JEANS/i, name: 'Mavi Jeans', group: 'Kişisel', category: 'Giyim & Aksesuar' },
-  { pattern: /LC\s*WAIKIKI|DEFACTO|KOTON|ZARA|MANGO|BERSHKA|PULL&BEAR|\bFLO\b/i, name: 'Giyim / Mağaza', group: 'Kişisel', category: 'Giyim & Aksesuar' },
+  // 6. Clothing & Retail
+  { pattern: /DER[İI]MOD/i, name: 'Derimod', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /GENCALLAR/i, name: 'Gencallar Giyim', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /MAV[İI]\s*JEANS/i, name: 'Mavi Jeans', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /LC\s*WAIKIKI|DEFACTO|KOTON|ZARA|MANGO|BERSHKA|PULL&BEAR|\bFLO\b/i, name: 'Giyim / Mağaza', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /GET[İI]R/i, name: 'Getir', group: 'Kişisel', category: 'Market' },
+  { pattern: /TRENDYOL/i, name: 'Trendyol', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /HEPS[İI]BURADA|HEPS[İI]PAY/i, name: 'Hepsiburada', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /IDEF[İI]X/i, name: 'idefix', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /AMAZON/i, name: 'Amazon', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /MRDIY|MR\.DIY/i, name: 'MR.DIY', group: 'Kişisel', category: 'Alışveriş & Giyim' },
 
-  // 7. Online Shopping & Retail
-  { pattern: /GET[İI]R/i, name: 'Getir', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /TRENDYOL/i, name: 'Trendyol', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
-  { pattern: /HEPS[İI]BURADA|HEPS[İI]PAY/i, name: 'Hepsiburada', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
-  { pattern: /IDEF[İI]X/i, name: 'idefix', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
-  { pattern: /AMAZON/i, name: 'Amazon', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
-  { pattern: /GRATIS/i, name: 'Gratis', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
-  { pattern: /MRDIY|MR\.DIY/i, name: 'MR.DIY', group: 'Kişisel', category: 'Online Alışveriş & Perakende' },
+  // 7. Health & Personal Care
+  { pattern: /GRATIS/i, name: 'Gratis', group: 'Kişisel', category: 'Sağlık & Bakım' },
+  { pattern: /ATASUN\s*OPT[İI]K|OPT[İI]K/i, name: 'Atasun Optik', group: 'Kişisel', category: 'Sağlık & Bakım' },
+  { pattern: /MASK\s*F[İI]TNESS/i, name: 'Mask Fitness', group: 'Kişisel', category: 'Sağlık & Bakım' },
+  { pattern: /ECZANE/i, name: 'Eczane', group: 'Kişisel', category: 'Sağlık & Bakım' },
 
-  // 8. Health & Sports
-  { pattern: /ATASUN\s*OPT[İI]K|OPT[İI]K/i, name: 'Atasun Optik', group: 'Kişisel', category: 'Sağlık & Spor' },
-  { pattern: /MASK\s*F[İI]TNESS/i, name: 'Mask Fitness', group: 'Kişisel', category: 'Sağlık & Spor' },
-  { pattern: /ECZANE/i, name: 'Eczane', group: 'Kişisel', category: 'Sağlık & Spor' },
+  // 8. Education & Development
+  { pattern: /[ÖO]L[ÇC]ME\s*SE[ÇC]ME|[ÖO]SYM/i, name: 'ÖSYM (Ölçme Seçme)', group: 'Kişisel', category: 'Eğitim & Gelişim' },
+  { pattern: /\bN\s+VERS\s+T|[ÜU]N[İI]VERS[İI]TE/i, name: 'Üniversite', group: 'Kişisel', category: 'Eğitim & Gelişim' },
 
-  // 9. Education & Exams
-  { pattern: /[ÖO]L[ÇC]ME\s*SE[ÇC]ME|[ÖO]SYM/i, name: 'ÖSYM (Ölçme Seçme)', group: 'Kişisel', category: 'Eğitim & Sınav' },
-  { pattern: /\bN\s+VERS\s+T|[ÜU]N[İI]VERS[İI]TE/i, name: 'Üniversite', group: 'Kişisel', category: 'Eğitim & Sınav' },
-
-  // 10. Entertainment & Travel
+  // 9. Entertainment & Travel
   { pattern: /ASKERO[ĞG]LU|ASKEROLU/i, name: 'Askeroğlu Turizm', group: 'Kişisel', category: 'Eğlence & Seyahat' },
   { pattern: /^GAME\/\/|STEAM|PLAYSTATION|XBOX|NINTENDO/i, name: 'Oyun & Eğlence', group: 'Kişisel', category: 'Eğlence & Seyahat' },
 
-  // 11. Transport & Fuel
-  { pattern: /[İI]STANBULKART/i, name: 'İstanbulkart', group: 'Kişisel', category: 'Ulaşım & Akaryakıt' },
-  { pattern: /UBER|B[İI]TAKS[İI]/i, name: 'Uber', group: 'Kişisel', category: 'Ulaşım & Akaryakıt' },
-  { pattern: /OPET|SHELL|PETROL\s*OF[İI]S|\bBP\b|TOTALENERG|AKARYAKIT|\bHGS\b|\bTHY\b|PEGASUS|OB[İI]LET/i, name: 'Ulaşım / Akaryakıt', group: 'Kişisel', category: 'Ulaşım & Akaryakıt' },
+  // 10. Transport
+  { pattern: /[İI]STANBULKART/i, name: 'İstanbulkart', group: 'Kişisel', category: 'Ulaşım' },
+  { pattern: /UBER|B[İI]TAKS[İI]/i, name: 'Uber', group: 'Kişisel', category: 'Ulaşım' },
+  { pattern: /OPET|SHELL|PETROL\s*OF[İI]S|\bBP\b|TOTALENERG|AKARYAKIT|\bHGS\b|\bTHY\b|PEGASUS|OB[İI]LET/i, name: 'Ulaşım / Akaryakıt', group: 'Kişisel', category: 'Ulaşım' },
 
-  // 12. Telecom & Utilities
-  { pattern: /T[ÜU]RK\s*TELEKOM|TT\s*MOB[İI]L/i, name: 'Türk Telekom', group: 'Kişisel', category: 'Fatura & İletişim', recurrence: 'Düzenli' },
-  { pattern: /TURKCELL/i, name: 'Turkcell', group: 'Kişisel', category: 'Fatura & İletişim', recurrence: 'Düzenli' },
-  { pattern: /VODAFONE/i, name: 'Vodafone', group: 'Kişisel', category: 'Fatura & İletişim', recurrence: 'Düzenli' },
-  { pattern: /[İI]GDA[ŞS]|[İI]SK[İI]|ENERJ[İI]SA|TURKNET|SUPERONLINE/i, name: 'Fatura / Altyapı', group: 'Kişisel', category: 'Fatura & İletişim', recurrence: 'Düzenli' },
+  // 11. Home & Utilities
+  { pattern: /T[ÜU]RK\s*TELEKOM|TT\s*MOB[İI]L/i, name: 'Türk Telekom', group: 'Kişisel', category: 'Ev & Faturalar', recurrence: 'Düzenli' },
+  { pattern: /TURKCELL/i, name: 'Turkcell', group: 'Kişisel', category: 'Ev & Faturalar', recurrence: 'Düzenli' },
+  { pattern: /VODAFONE/i, name: 'Vodafone', group: 'Kişisel', category: 'Ev & Faturalar', recurrence: 'Düzenli' },
+  { pattern: /[İI]GDA[ŞS]|[İI]SK[İI]|ENERJ[İI]SA|TURKNET|SUPERONLINE/i, name: 'Fatura / Altyapı', group: 'Kişisel', category: 'Ev & Faturalar', recurrence: 'Düzenli' },
 
-  // 13. Generic Turkish Keyword Fallbacks (keep at the very bottom)
-  { pattern: /AKARSU GIDA/i, name: 'Akarsu Gıda', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /KNC GIDA/i, name: 'KNC Gıda', group: 'Kişisel', category: 'Süpermarket & Market' },
+  // 12. Generic Turkish Keyword Fallbacks (keep at the very bottom)
+  { pattern: /AKARSU GIDA/i, name: 'Akarsu Gıda', group: 'Kişisel', category: 'Market' },
+  { pattern: /KNC GIDA/i, name: 'KNC Gıda', group: 'Kişisel', category: 'Market' },
   { pattern: /AVRUPA ALKOLL/i, name: 'Avrupa Alkollü İçecekler', group: 'Kişisel', category: 'Yeme & İçme' },
   { pattern: /RESTORAN|CAFE|KAFE|KAHVE|PASTANE|B[ÖO]REK|KEBAP|D[ÖO]NER|FIRIN|B[ÜU]FE/i, name: 'Yeme & İçme', group: 'Kişisel', category: 'Yeme & İçme' },
-  { pattern: /MARKET|S[ÜU]PERMARKET|GIDA|MANAV|KASAP/i, name: 'Market / Gıda', group: 'Kişisel', category: 'Süpermarket & Market' },
-  { pattern: /G[İI]Y[İI]M|AYAKKABI|BUT[İI]K/i, name: 'Giyim', group: 'Kişisel', category: 'Giyim & Aksesuar' },
-  { pattern: /HASTANE|KL[İI]N[İI]K|DOKTOR|F[İI]TNESS|MACFIT|SPOR\s*SALON/i, name: 'Sağlık / Spor', group: 'Kişisel', category: 'Sağlık & Spor' },
+  { pattern: /MARKET|S[ÜU]PERMARKET|GIDA|MANAV|KASAP/i, name: 'Market / Gıda', group: 'Kişisel', category: 'Market' },
+  { pattern: /G[İI]Y[İI]M|AYAKKABI|BUT[İI]K/i, name: 'Giyim', group: 'Kişisel', category: 'Alışveriş & Giyim' },
+  { pattern: /HASTANE|KL[İI]N[İI]K|DOKTOR|F[İI]TNESS|MACFIT|SPOR\s*SALON/i, name: 'Sağlık / Bakım', group: 'Kişisel', category: 'Sağlık & Bakım' },
   { pattern: /OTEL|HOTEL|TUR[İI]ZM|S[İI]NEMA|B[İI]LET[İI]X|PASSO/i, name: 'Eğlence / Seyahat', group: 'Kişisel', category: 'Eğlence & Seyahat' },
-  { pattern: /K[İI]RA\b|A[İI]DAT|IKEA|KO[ÇC]TA[ŞS]|BAUHAUS/i, name: 'Ev / Kira / Aidat', group: 'Kişisel', category: 'Ev & Kira / Aidat' },
+  { pattern: /K[İI]RA\b|A[İI]DAT|IKEA|KO[ÇC]TA[ŞS]|BAUHAUS/i, name: 'Ev / Faturalar', group: 'Kişisel', category: 'Ev & Faturalar' },
 ]
 
 function findBuiltInPattern(rawDescription: string): BuiltInMerchantPattern | null {
+  const sanitized = rawDescription.replace(/[\u0000-\u001f]+/g, ' ')
   for (const p of DEFAULT_PATTERNS) {
-    if (p.pattern.test(rawDescription)) {
+    if (p.pattern.test(sanitized)) {
       return p
     }
   }

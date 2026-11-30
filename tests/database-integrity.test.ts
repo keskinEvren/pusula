@@ -1187,7 +1187,7 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     expect(restored.rows).toEqual([{ id: goalId, title: '2 Ürün Yayına Al', current_value: '1.00' }])
   })
 
-  it('043_transaction_categories persists category on fn_commit_statement_import_atomic and validates constraints', async () => {
+  it('043_transaction_categories + 044_simplify_spending_categories persists category on fn_commit_statement_import_atomic and validates 10-category constraints', async () => {
     await asUser(userA)
     const cardId = '63636363-0001-4000-8000-000000000001'
     await db.query(
@@ -1199,6 +1199,14 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
       db.query(
         `insert into public.merchant_mappings (user_id, raw_pattern, merchant_name, default_group, default_category)
          values ($1, 'TEST', 'Test', 'Kişisel', 'Geçersiz Kategori')`,
+        [userA]
+      )
+    ).rejects.toThrow(/check constraint/)
+
+    await expect(
+      db.query(
+        `insert into public.merchant_mappings (user_id, raw_pattern, merchant_name, default_group, default_category)
+         values ($1, 'TEST_OLD', 'Test Old', 'Kişisel', 'Süpermarket & Market')`,
         [userA]
       )
     ).rejects.toThrow(/check constraint/)
@@ -1226,7 +1234,7 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
               merchant: 'File Market',
               amount: 364,
               analysis_group: 'Kişisel',
-              category: 'Süpermarket & Market',
+              category: 'Market',
               source_fingerprint: 'fp-cat-1',
               weak_fingerprint: 'wfp-cat-1',
               fingerprint_strength: 'strong',
@@ -1240,7 +1248,7 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     const txRow = await db.query<{ merchant: string; category: string }>(
       `select merchant, category from public.transactions where source_fingerprint='fp-cat-1'`
     )
-    expect(txRow.rows).toEqual([{ merchant: 'File Market', category: 'Süpermarket & Market' }])
+    expect(txRow.rows).toEqual([{ merchant: 'File Market', category: 'Market' }])
   })
 })
 

@@ -578,7 +578,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
     {
       title: 'Kategorisiz İşyerlerini Listele',
       description:
-        'Harcama kategorisi atanmamış veya Diğer kalmış işlemleri normalize edilmiş işyeri bazında gruplayarak döner.',
+        'Harcama kategorisi atanmamış işlemleri normalize edilmiş işyeri bazında gruplayarak döner.',
       inputSchema: z.object({
         months: z.number().int().min(1).max(24).optional(),
         card_id: z.string().uuid().optional(),

@@ -27,29 +27,31 @@ describe('spending-categories & Turkish POS classification', () => {
       )
       expect(normalizeMerchantKey('YEMEKPAY/YEMEK SEPET İİİSTANBUL TR')).toBe('YEMEK SEPET')
       expect(normalizeMerchantKey('HEPSİPAY /HEPSİPAY HEP İİİSTANBUL TR')).toBe('HEP')
+      expect(normalizeMerchantKey('P \u0010 DEM AKASYA')).toBe('P DEM AKASYA')
     })
   })
 
   describe('matchMerchant category resolution', () => {
     it('gerçek PDF font bozulmaları ve Türkiye markalarını doğru kategorize eder', () => {
-      expect(matchMerchant('  R   N ECZANES   ').category).toBe('Sağlık & Spor')
-      expect(matchMerchant('ATASUN OPTIK-AKASYA ISTANBUL TR').category).toBe('Sağlık & Spor')
+      expect(matchMerchant('  R   N ECZANES   ').category).toBe('Sağlık & Bakım')
+      expect(matchMerchant('ATASUN OPTIK-AKASYA ISTANBUL TR').category).toBe('Sağlık & Bakım')
       expect(matchMerchant('P   DEM AKASYA').category).toBe('Yeme & İçme')
+      expect(matchMerchant('P \u0010 DEM AKASYA').category).toBe('Yeme & İçme')
       expect(matchMerchant('YEMEKPAY/YEMEK SEPET İİİSTANBUL TR').category).toBe('Yeme & İçme')
       expect(matchMerchant('385-EMAAR-BUFE').category).toBe('Yeme & İçme')
-      expect(matchMerchant('TT MOBİL FATURA öDEME-5071102287').category).toBe('Fatura & İletişim')
-      expect(matchMerchant('GOOGLE *GOOGLE*ONE 01M').category).toBe('Online Abonelik & SaaS')
-      expect(matchMerchant('MICROSOFT*STORE').category).toBe('Online Abonelik & SaaS')
-      expect(matchMerchant('www.idefix.com ISTANBUL TR').category).toBe('Online Alışveriş & Perakende')
-      expect(matchMerchant('HEPSİPAY /HEPSİPAY HEP İİİSTANBUL TR').category).toBe('Online Alışveriş & Perakende')
-      expect(matchMerchant('DERIMOD AKASYA ISTANBUL TR').category).toBe('Giyim & Aksesuar')
-      expect(matchMerchant('GENCALLAR GİYİM İİİSTANBUL').category).toBe('Giyim & Aksesuar')
-      expect(matchMerchant('20/09 MAVİ JEANS ÜMRANİY 03.Tak').category).toBe('Giyim & Aksesuar')
-      expect(matchMerchant('E/   İİSTANBUL   N   VERS   T').category).toBe('Eğitim & Sınav')
-      expect(matchMerchant('Sonradan Taksit E/ÖLÇME SEÇME 4. Taksit').category).toBe('Eğitim & Sınav')
-      expect(matchMerchant('NKOLAY/TARIM KRED   P').category).toBe('Süpermarket & Market')
+      expect(matchMerchant('TT MOBİL FATURA öDEME-5071102287').category).toBe('Ev & Faturalar')
+      expect(matchMerchant('GOOGLE *GOOGLE*ONE 01M').category).toBe('Abonelikler')
+      expect(matchMerchant('MICROSOFT*STORE').category).toBe('Abonelikler')
+      expect(matchMerchant('www.idefix.com ISTANBUL TR').category).toBe('Alışveriş & Giyim')
+      expect(matchMerchant('HEPSİPAY /HEPSİPAY HEP İİİSTANBUL TR').category).toBe('Alışveriş & Giyim')
+      expect(matchMerchant('DERIMOD AKASYA ISTANBUL TR').category).toBe('Alışveriş & Giyim')
+      expect(matchMerchant('GENCALLAR GİYİM İİİSTANBUL').category).toBe('Alışveriş & Giyim')
+      expect(matchMerchant('20/09 MAVİ JEANS ÜMRANİY 03.Tak').category).toBe('Alışveriş & Giyim')
+      expect(matchMerchant('E/   İİSTANBUL   N   VERS   T').category).toBe('Eğitim & Gelişim')
+      expect(matchMerchant('Sonradan Taksit E/ÖLÇME SEÇME 4. Taksit').category).toBe('Eğitim & Gelişim')
+      expect(matchMerchant('NKOLAY/TARIM KRED   P').category).toBe('Market')
       expect(matchMerchant('Game//Masterpass 34 TR').category).toBe('Eğlence & Seyahat')
-      expect(matchMerchant('Alı   veri   faizi').category).toBe('Finansman & Vergi')
+      expect(matchMerchant('Alı   veri   faizi').category).toBe('Finansman & Diğer')
     })
 
     it('kullanıcı kuralındaki default_category yerleşik kuralları ezer', () => {
@@ -60,13 +62,13 @@ describe('spending-categories & Turkish POS classification', () => {
           raw_pattern: 'MUHAMMED ABAC',
           merchant_name: 'Muhammed Abac Eczanesi',
           default_group: 'Kişisel' as const,
-          default_category: 'Sağlık & Spor',
+          default_category: 'Sağlık & Bakım',
           created_at: '2026-11-30T00:00:00Z',
         },
       ]
       const res = matchMerchant('Sonradan Taksit MUHAMMED ABAC 2. Taksit', rules)
       expect(res.merchant).toBe('Muhammed Abac Eczanesi')
-      expect(res.category).toBe('Sağlık & Spor')
+      expect(res.category).toBe('Sağlık & Bakım')
     })
 
     it('tanınmayan şahıs/mekan isimlerinde null döner', () => {
@@ -78,9 +80,9 @@ describe('spending-categories & Turkish POS classification', () => {
   describe('buildMonthlySpendingMatrix', () => {
     it('iadeleri düşer, transfer ve kart ödemelerini dışlar, kart/grup filtresi uygular', () => {
       const txs = [
-        { id: '1', date: '2026-11-05', type: 'Harcama', amount: 1200, analysis_group: 'Kişisel', category: 'Süpermarket & Market', card_id: 'c1', account_id: null },
-        { id: '2', date: '2026-11-10', type: 'İade', amount: 200, analysis_group: 'Kişisel', category: 'Süpermarket & Market', card_id: 'c1', account_id: null },
-        { id: '3', date: '2026-10-15', type: 'Harcama', amount: 500, analysis_group: 'İş', category: 'Online Abonelik & SaaS', card_id: 'c1', account_id: null },
+        { id: '1', date: '2026-11-05', type: 'Harcama', amount: 1200, analysis_group: 'Kişisel', category: 'Market', card_id: 'c1', account_id: null },
+        { id: '2', date: '2026-11-10', type: 'İade', amount: 200, analysis_group: 'Kişisel', category: 'Market', card_id: 'c1', account_id: null },
+        { id: '3', date: '2026-10-15', type: 'Harcama', amount: 500, analysis_group: 'İş', category: 'Abonelikler', card_id: 'c1', account_id: null },
         { id: '4', date: '2026-11-12', type: 'Kart Ödemesi', amount: 5000, analysis_group: 'Hariç', category: null, card_id: 'c1', account_id: null },
         { id: '5', date: '2026-11-14', type: 'Harcama', amount: 300, analysis_group: 'Kişisel', category: null, card_id: null, account_id: 'a1' },
       ]
@@ -98,14 +100,28 @@ describe('spending-categories & Turkish POS classification', () => {
         '2026-11': 1000,
       })
       expect(cardsOnly.grandTotal).toBe(1500)
-      const marketRow = cardsOnly.rows.find((r) => r.category === 'Süpermarket & Market')!
+      expect(cardsOnly.uncategorizedCount).toBe(0)
+      const marketRow = cardsOnly.rows.find((r) => r.category === 'Market')!
       expect(marketRow.byMonth['2026-11']).toBe(1000)
       expect(marketRow.total).toBe(1000)
+    })
+
+    it('Finansman & Diğer açıkça atandığında kategorisiz sayılmaz, null olduğunda kategorisiz sayılır', () => {
+      const res = buildMonthlySpendingMatrix(
+        [
+          { id: '1', date: '2026-11-05', type: 'Finansman/Masraf', amount: 150, analysis_group: 'Finansman', category: 'Finansman & Diğer', card_id: 'c1', account_id: null },
+          { id: '2', date: '2026-11-06', type: 'Harcama', amount: 250, analysis_group: 'Kişisel', category: null, card_id: 'c1', account_id: null },
+        ],
+        { months: 1, referenceDate: '2026-11-30', sourceFilter: 'all' }
+      )
+      expect(res.uncategorizedCount).toBe(1)
+      const finRow = res.rows.find((r) => r.category === 'Finansman & Diğer')!
+      expect(finRow.total).toBe(400)
     })
   })
 
   describe('groupUncategorizedMerchants', () => {
-    it('farklı taksitlerdeki aynı kategorisiz işyerini tek grupta toplar', () => {
+    it('farklı taksitlerdeki aynı kategorisiz işyerini tek grupta toplar ve Finansman & Diğer atananları dışlar', () => {
       const groups = groupUncategorizedMerchants([
         {
           id: 't1',
@@ -130,9 +146,18 @@ describe('spending-categories & Turkish POS classification', () => {
           type: 'Harcama',
           amount: 364,
           analysis_group: 'Kişisel',
-          category: 'Süpermarket & Market',
+          category: 'Market',
           description: 'FILE NAZENIN/USKUDAR',
           merchant: 'File Market',
+        },
+        {
+          id: 't4',
+          type: 'Finansman/Masraf',
+          amount: 211,
+          analysis_group: 'Finansman',
+          category: 'Finansman & Diğer',
+          description: 'Alışveriş faizi',
+          merchant: 'Banka Faiz / Masraf',
         },
       ])
 

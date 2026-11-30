@@ -570,7 +570,7 @@ describe('MCP debt tools', () => {
     })
     const matrix = parseSuccess(matrixRes) as { months: string[]; rows: unknown[] }
     expect(matrix.months).toHaveLength(6)
-    expect(matrix.rows.length).toBe(13)
+    expect(matrix.rows.length).toBe(10)
 
     const ruleRes = await client.callTool({
       name: 'apply_merchant_category_rule',
