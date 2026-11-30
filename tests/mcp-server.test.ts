@@ -32,6 +32,7 @@ function buildMockAdminSupabase(options: {
 }) {
   const insertedAudits: Array<Record<string, unknown>> = []
   const insertedProjects: Array<Record<string, unknown>> = []
+  const insertedGoals: Array<Record<string, unknown>> = []
   const insertedIdempotency: Array<Record<string, unknown>> = []
   const insertedDebts: Array<Record<string, unknown>> = []
   const insertedInstallments: Array<Record<string, unknown>> = []
@@ -67,6 +68,7 @@ function buildMockAdminSupabase(options: {
         }
         if (table === 'mcp_audit_logs') insertedAudits.push(row)
         if (table === 'projects') insertedProjects.push(row)
+        if (table === 'yearly_goals') insertedGoals.push(row)
         if (table === 'debts') insertedDebts.push(row)
         return {
           select: () => ({
@@ -124,6 +126,7 @@ function buildMockAdminSupabase(options: {
   return {
     insertedAudits,
     insertedProjects,
+    insertedGoals,
     insertedIdempotency,
     insertedDebts,
     insertedInstallments,
@@ -414,7 +417,10 @@ describe('MCP debt tools', () => {
     return JSON.parse(block.text)
   }
 
-  async function connect(options: Parameters<typeof buildMockAdminSupabase>[0] = {}) {
+  async function connect(
+    options: Parameters<typeof buildMockAdminSupabase>[0] = {},
+    scopes: McpAuthContext['scopes'] = ['read', 'write:finance']
+  ) {
     db = buildMockAdminSupabase(options)
     const supabase = db.client as unknown as McpAuthContext['supabase']
     const server = createPusulaMcpServer({
@@ -422,10 +428,10 @@ describe('MCP debt tools', () => {
       authMethod: 'pat',
       tokenId: null,
       clientInfo: 'test-client',
-      scopes: ['read', 'write:finance'],
+      scopes,
       supabase,
       adminSupabase: supabase,
-      settings: { mcpEnabled: true, maxSingleTxAmount: 1, rateLimitPerMin: 30, oauthScopes: ['read', 'write:finance'] },
+      settings: { mcpEnabled: true, maxSingleTxAmount: 1, rateLimitPerMin: 30, oauthScopes: scopes },
     })
     client = new Client({ name: 'test-client', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -511,5 +517,42 @@ describe('MCP debt tools', () => {
     })
     expect(db.deletedRows).toEqual([])
     expect(db.insertedAudits).toMatchObject([{ status: 'error', entity_type: 'debt' }])
+  })
+
+  it('registers and executes list_yearly_goals and upsert_yearly_goal via Pusula MCP', async ({ onTestFinished }) => {
+    onTestFinished(await connect({}, ['read', 'write:finance', 'write:life']))
+    const { tools } = await client.listTools()
+    const toolNames = tools.map((t) => t.name)
+    expect(toolNames).toContain('list_yearly_goals')
+    expect(toolNames).toContain('upsert_yearly_goal')
+
+    const createRes = await client.callTool({
+      name: 'upsert_yearly_goal',
+      arguments: {
+        title: 'Araba al',
+        year: 2027,
+        category: 'Finans',
+        target_value: 800000,
+        current_value: 0,
+        unit: '₺',
+        note: 'Gelir çeşitlendirme + birikimle finanse edilecek',
+      },
+    })
+
+    const created = parseSuccess(createRes) as { success: boolean; goal: Record<string, unknown> }
+    expect(created.success).toBe(true)
+    expect(created.goal.title).toBe('Araba al')
+    expect(created.goal.year).toBe(2027)
+    expect(created.goal.target_value).toBe(800000)
+    expect(created.goal.unit).toBe('₺')
+    expect(db.insertedGoals).toHaveLength(1)
+
+    const listRes = await client.callTool({
+      name: 'list_yearly_goals',
+      arguments: { year: 2027 },
+    })
+    const listed = parseSuccess(listRes) as { count: number; goals: unknown[] }
+    expect(listed.count).toBe(0)
+    expect(listed.goals).toEqual([])
   })
 })

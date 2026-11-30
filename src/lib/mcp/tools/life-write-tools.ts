@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { AgendaItemUpdate } from '@/types/database'
+import type { AgendaItemUpdate, YearlyGoalUpdate } from '@/types/database'
 import { countWords } from '@/lib/journal-engine'
 import { withMcpAudit } from '../audit'
 import { getTodayIstanbulYmd } from '../finance-guardrails'
@@ -347,6 +347,113 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
 
           if (error) return { result: mcpErr(error.message), errorMessage: error.message }
           return { result: mcpOk({ success: true, entry: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_yearly_goal',
+    {
+      title: 'Yıllık Hedef Ekle veya Güncelle',
+      description:
+        'Yıllık hedef ekler (tekil tikli hedef veya sayısal ölçütlü hedef) ya da id verilmişse mevcut hedefi günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional().describe('Varsa mevcut hedefi günceller, yoksa yeni oluşturur'),
+        title: z.string().min(1).max(240).optional(),
+        year: z.number().int().min(2020).max(2100).optional(),
+        category: z.enum(['Finans', 'İş & Ürün', 'Sağlık', 'Kişisel', 'Öğrenme']).optional(),
+        target_value: z
+          .number()
+          .positive()
+          .optional()
+          .describe('Tekil hedeflerde 1 bırakın; sayısal hedeflerde hedef değeri girin (ör. 800000)'),
+        current_value: z.number().min(0).optional(),
+        unit: z
+          .string()
+          .min(1)
+          .max(40)
+          .optional()
+          .describe('Tekil hedeflerde Adet; sayısal hedeflerde ₺, USD, Kanal, Kitap vb.'),
+        status: z.enum(['Aktif', 'Tamamlandı', 'Ertelendi']).optional(),
+        project_id: z.string().uuid().nullable().optional(),
+        note: z.string().max(2000).nullable().optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_yearly_goal', scope: 'write:life', input: args, entityType: 'yearly_goal' },
+        async () => {
+          if (args.project_id) {
+            const { data: project } = await ctx.supabase
+              .from('projects')
+              .select('id')
+              .eq('id', args.project_id)
+              .eq('user_id', ctx.userId)
+              .maybeSingle()
+            if (!project) {
+              return { result: mcpErr('Belirtilen proje bulunamadı.'), errorMessage: 'Belirtilen proje bulunamadı.' }
+            }
+          }
+
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: YearlyGoalUpdate = { updated_at: nowIso }
+            if (args.title !== undefined) updatePayload.title = args.title.trim()
+            if (args.year !== undefined) updatePayload.year = args.year
+            if (args.category !== undefined) updatePayload.category = args.category
+            if (args.target_value !== undefined) updatePayload.target_value = args.target_value
+            if (args.current_value !== undefined) updatePayload.current_value = args.current_value
+            if (args.unit !== undefined) updatePayload.unit = args.unit.trim() || 'Adet'
+            if (args.status !== undefined) updatePayload.status = args.status
+            if (args.project_id !== undefined) updatePayload.project_id = args.project_id
+            if (args.note !== undefined) updatePayload.note = args.note
+
+            const { data, error } = await ctx.supabase
+              .from('yearly_goals')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Yıllık hedef bulunamadı.'), errorMessage: 'Yıllık hedef bulunamadı.' }
+            return { result: mcpOk({ success: true, goal: data }), entityId: data.id }
+          }
+
+          if (!args.title?.trim()) {
+            return { result: mcpErr('Yeni yıllık hedef için title zorunludur.'), errorMessage: 'title zorunludur.' }
+          }
+
+          const defaultYear = Number(getTodayIstanbulYmd().slice(0, 4))
+          const targetValue = args.target_value ?? 1
+          const currentValue = args.current_value ?? 0
+          const derivedStatus =
+            args.status ?? (targetValue > 1 && currentValue >= targetValue ? 'Tamamlandı' : 'Aktif')
+
+          const { data, error } = await ctx.supabase
+            .from('yearly_goals')
+            .insert({
+              user_id: ctx.userId,
+              title: args.title.trim(),
+              year: args.year ?? defaultYear,
+              category: args.category ?? 'İş & Ürün',
+              quarter: 'Yıl Boyu',
+              target_value: targetValue,
+              current_value: currentValue,
+              unit: args.unit?.trim() || 'Adet',
+              status: derivedStatus,
+              project_id: args.project_id ?? null,
+              note: args.note ?? null,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, goal: data }), entityId: data.id }
         }
       )
   )

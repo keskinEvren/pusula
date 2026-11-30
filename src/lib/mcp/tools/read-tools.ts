@@ -6,6 +6,11 @@ import {
   calculateScopedNetWorth,
 } from '@/lib/finance-engine'
 import { generateLifeMarkdown } from '@/lib/life-md-engine'
+import {
+  calculateGoalProgress,
+  isMeasurableGoal,
+  summarizeYearlyGoals,
+} from '@/lib/goals-engine'
 import type { PusulaVaultData } from '@/lib/vault-engine'
 import { hasMcpScope } from '../auth'
 import { withMcpAudit } from '../audit'
@@ -508,6 +513,56 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
                     unconverted_foreign_debts: unconvertedForeignDebts,
                   }
                 : {}),
+            }),
+          }
+        }
+      )
+  )
+
+  server.registerTool(
+    'list_yearly_goals',
+    {
+      title: 'Yıllık Hedefleri Listele',
+      description:
+        'Seçilen yıl, kategori veya duruma göre somut yıllık hedefleri ve ilerleme özetini döner.',
+      inputSchema: z.object({
+        year: z.number().int().min(2020).max(2100).optional(),
+        category: z.enum(['Finans', 'İş & Ürün', 'Sağlık', 'Kişisel', 'Öğrenme']).optional(),
+        status: z.enum(['Aktif', 'Tamamlandı', 'Ertelendi']).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'list_yearly_goals', scope: 'read', input: args, entityType: 'yearly_goals' },
+        async () => {
+          let q = ctx.supabase
+            .from('yearly_goals')
+            .select('*')
+            .eq('user_id', ctx.userId)
+            .order('year', { ascending: false })
+            .order('created_at', { ascending: true })
+
+          if (args.year !== undefined) q = q.eq('year', args.year)
+          if (args.category) q = q.eq('category', args.category)
+          if (args.status) q = q.eq('status', args.status)
+
+          const { data, error } = await q
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+
+          const rows = data || []
+          const goals = rows.map((g) => ({
+            ...g,
+            is_measurable: isMeasurableGoal(g),
+            progress_percent: calculateGoalProgress(g),
+          }))
+
+          return {
+            result: mcpOk({
+              count: goals.length,
+              summary: args.year !== undefined ? summarizeYearlyGoals(rows, args.year) : undefined,
+              goals,
             }),
           }
         }
