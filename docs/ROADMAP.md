@@ -1,48 +1,42 @@
-# 🗺️ Pusula — Geliştirme Yol Haritası (Roadmap)
+# Pusula — Geliştirme Yol Haritası (Roadmap)
 
 ---
 
-## 🎯 Tamamlanan Aşamalar (v1.0.0 — v2.4.0)
+## Tamamlanan Aşamalar
 
-### Aşama 1 — Çekirdek Mimari & Veri Modeli
-- [x] Temel mimari dökümanların (`VISION.md`, `DOMAIN_MODEL.md`, `SYSTEM_DYNAMICS.md`, `SPEC_PARSER.md`) hazırlanması.
-- [x] Supabase PostgreSQL şemasının oluşturulması (tablolar, RLS politikaları, tetikleyiciler, atomik RPC fonksiyonları).
-- [x] Kuruş hassasiyetli finans hesaplama motoru (`finance-engine.ts`) ve birim test süitinin kurulması.
-- [x] Supabase Auth, oturum koruma katmanı (`proxy.ts`) ve kullanıcı bazlı yerel önbellek izolasyonu (`user-cache-isolation.ts`).
+### Aşama 1 — Çekirdek Mimari & Veri Güvenliği
+- [x] Next.js 16 (App Router), React 19, TypeScript ve Supabase PostgreSQL altyapısı.
+- [x] Çok kullanıcılı RLS izolasyonu, atomik PL/pgSQL RPC yordamları ve `PGlite` tabanlı gerçek SQL migrasyon test süiti (`001`–`044`, 45 dosya).
+- [x] Kuruş hassasiyetli finans motoru (`finance-engine.ts`), oturum koruma katmanı (`src/proxy.ts`) ve kullanıcı bazlı yerel önbellek izolasyonu.
 
-### Aşama 2 — Ekstre Ayrıştırma & Atomik İçe Aktarım
-- [x] İstemci taraflı PDF metin çıkarma ve X-koordinat sütun sıralaması (`pdfjs-dist`).
-- [x] Türkçe karakter ve glif onarım motoru (`turkish-cleaner.ts`).
-- [x] Banka format tespiti (Enpara, Akbank, Ziraat, Garanti) ve satır ayrıştırıcı.
-- [x] İşyeri normalizasyon kuralları ve kullanıcı eşleştirme desteği (`merchant_mappings`).
-- [x] Tam hareket veya sadece ekstre özeti (`summary_only`) yükleme ve atomik geri alma (rollback) servisi.
+### Aşama 2 — İstemci Taraflı Ekstre Ayrıştırma & Atomik İçe Aktarım
+- [x] Tarayıcı belleğinde PDF (`pdfjs-dist`), CSV ve XLSX (`xlsx`) ayrıştırma.
+- [x] Türkçe karakter restorasyonu (`turkish-cleaner.ts`) ve Akbank Axess Type3 glif dekoderi (`axess-decoder.ts`).
+- [x] Vadesiz hesap ekstrelerinde `observed_balance` anlık görüntüsü ve akıllı nakit uzlaştırma (`reconciler.ts`).
+- [x] Parmak izi tekilleştirme (`import-identity.ts`), `financial_effects` izleme ve atomik geri alma (`rollback_statement_import`).
 
-### Aşama 3 — Bağımsız Finansal Modüller & Bütçe Dengesi
-- [x] Kredi kartları görünümü, manuel borç/ekstre kontrolü ve ekstre geçmişi değişim trendi (▲/▼).
-- [x] Borç & Alacak yönetimi ve vadeli **Taksit Planlayıcı (`debt_installments`)** (aynı gün taksit birleştirme destekli).
-- [x] **Gelirler (`incomes`)** modülü: Düzenli ve tek seferlik gelir beyanı, döviz kuru dönüşümü ve aylık bütçe dengesi.
-- [x] Abonelikler ve 6 aylık planlı nakit yükü matrisi (çift sayım korumalı).
-- [x] Vadesiz banka, nakit kasa ve **Birikim ("Damla" Günlük Getiri Motoru - `savings-engine.ts`)** hesapları yönetimi.
+### Aşama 3 — Kapsamlı Finans & Bütçe Yönetimi
+- [x] Kişisel / Startup / Ortak kapsam ayrımı (`entity_scope`) ile Net Varlık takibi.
+- [x] **Varlıklar Hub'ı:** Hesaplar (`/accounts`), Kredi Kartları & Ekstre Trendleri (`/cards`), Yatırımlar & Canlı Kur API'si (`/investments`, `/api/market-prices`).
+- [x] **Bütçe Hub'ı:** Sabit/Değişken Gelirler (`/incomes`), Abonelikler & Yenileme Günü (`/subscriptions`), Çoklu Döviz/Altın Borç-Alacak & FIFO Toplu Ödeme (`/debts`).
+- [x] 30 günlük nakit akışı radarı, 6 aylık planlı yük projeksiyonu, 10 kategorili aylık harcama matrisi ve otomatik işyeri kuralı önerileri.
 
-### Aşama 4 — Yalın Proje Çalışma Masası & Odak Kapasitesi
-- [x] Projeler ve Fikir Havuzu çalışma alanı (`Fikir`, `Planlama`, `Geliştirmede`, `Canlı`, `Arşiv`).
-- [x] Kapasite uyarısı (aynı anda odaklanılan maksimum 2 aktif proje sınırı).
-- [x] Projelerin finansal muhasebeden ayrıştırılarak (Decoupled Projects) doğrudan Markdown şartname (`spec_markdown`), repo/canlı bağlantılar ve ajanda odak seanslarıyla yönetilmesi.
+### Aşama 4 — Çalışma Masası, Günlük Odak & Yaşam Katmanı
+- [x] **Bugün (`/today`):** Günlük odak skoru, ajanda görevleri, rutinler, hızlı not, 30 saniyelik akşam check-in modalı ve haftalık kapanış görünümü.
+- [x] **Projeler (`/projects`):** Tezgâh odak sınırı (maks. 2 aktif proje), Fikir Havuzu (`Fikir` durumu), Markdown şartname, `summary` / `next_action` ve opsiyonel `project_id` atıfı.
+- [x] **Ajanda & Hedefler (`/agenda`):** Aylık takvim, Pomodoro/kronometre zamanlayıcı ve Yıllık Hedefler (`yearly_goals`).
+- [x] **Rutinler (`/routines`) & Günlük (`/journal`):** 30 günlük tutarlılık görünümü, 5 log durumu ve XSS korumalı Markdown seyir defteri.
+- [x] **Veri & Yedekleme (`/vault`):** Tam JSON yedekleme/geri yükleme/defter birleştirme ve `life.md` AI bağlam üreticisi.
 
-### Aşama 5 — Bütünleşik Yaşam, Güvenlik & AI Bağlamı
-- [x] Ajanda & Günlük Odak Masası (Pomodoro/kronometre zamanlayıcı, proje odak bağlantısı, taşınabilir görevler).
-- [x] Rutinler & Alışkanlıklar (3 seviyeli tamamlama skoru, streak zinciri, mola/dondurma).
-- [x] Kaptanın Seyir Defteri (Jurnal) (XSS korumalı Markdown önizleme ve günlük kayıtlar).
-- [x] Hayaller & Vizyon panosu.
-- [x] Yatırımlar portföy takibi ve canlı kur/fiyat önbelleği (`/api/market-prices`).
-- [x] Kasa (Credentials Vault): `PBKDF2 + AES-GCM 256-bit` istemci taraflı şifrelenmiş kimlik kasası.
-- [x] **AI Bağlam Motoru (`life.md`):** Tüm yaşam, finans ve proje verilerini LLM asistanları için tek tıkla yapılandırılmış Markdown dokümanına dönüştürme.
+### Aşama 5 — Özel MCP Sunucusu & OAuth 2.1 Entegrasyonu
+- [x] Streamable HTTP MCP sunucusu (`/api/mcp`), `/.well-known/oauth-protected-resource` keşfi ve `/auth/oauth/consent` yetkilendirme ekranı.
+- [x] 25 araç (`read`, `write:life`, `write:finance`), `pusula://context/life-md` kaynağı ve 3 hazır iş akışı promptu.
+- [x] PAT (SHA-256) + OAuth 2.1, kill-switch, hız sınırı, tekil tutar korkuluğu, idempotency ve tam denetim günlüğü (`mcp_audit_logs`).
 
 ---
 
-## 🔮 Gelecek Yol Haritası & Planlanan İyileştirmeler
+## Gelecek Planları
 
-### Aşama 6 — İleri Analitik & Kişisel Karar Desteği
-- [ ] Haftalık değerlendirme ve kişisel retrospektif özeti ekranı.
-- [ ] Dönemsel bütçe hedefleri ve kategori bazlı sapma bildirimleri.
-- [ ] Portfolyo sunumu için anonimleştirilmiş demo/örnek veri modu.
+- [ ] **Finansal Mutabakat Kontrolü:** Hesap bakiyesi, kart ekstresi ve işlem defteri arasındaki olası sapmaları listeleyen salt okunur denetim görünümü.
+- [ ] **Toplu İşlem Düzenleme & Bölme:** Tek bir banka/kart hareketini birden fazla harcama kategorisine veya projeye bölme.
+- [ ] **Portfolyo Demo Modu:** Gerçek Supabase bağlantısı gerektirmeden anonim örnek veriyle canlı önizleme modu.

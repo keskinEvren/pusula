@@ -1,69 +1,62 @@
-# 🧭 Pusula — Vizyon ve Zihinsel Model
+# Pusula — Vizyon ve Zihinsel Model
 
-> **"Karmaşık otomatik köprüler değil; öngörülebilir, modüler ve tam kontrol sunan kişisel yaşam ve finans işletim sistemi."**
-
----
-
-## 1. Problem: Solo Kurucunun ve Bağımsız Geliştiricinin Bilgi Dağınıklığı
-
-Tek başına veya mikro ölçekte çalışan geliştiriciler ve üreticiler günlük hayatta üç temel katmanı aynı anda yönetmeye çalışır:
-
-1. **Kişisel Finans & Nakit Dengesi:**
-   - Vadesiz hesaplar, nakit kasalar ve günlük/aylık getiri sağlayan birikim hesapları ("Damla" getiri motoru).
-   - Kredi kartları, ekstre kesim tarihleri, asgari ödemeler, dönemsel borç değişim trendleri (▲/▼).
-   - Şahsi/kurumsal borçlar, taksitli geri ödeme planları (`debt_installments`) ve kesin alacaklar.
-   - Beyan edilen düzenli ve tek seferlik gelirler (`incomes`) ile abonelik yükleri (`subscriptions`).
-   - *"Bu ayki net gelirim, sabit taahhütlerimi (abonelik + taksit) ve değişken harcamalarımı karşıladıktan sonra ne kadar serbest bütçe bırakıyor?"* sorusu.
-
-2. **Proje Portföyü & Odak Yönetimi:**
-   - Onlarca fikir (`ideas`) arasından gerçekten hayata geçirileceklerin seçilmesi.
-   - Aynı anda çok fazla projeye başlayıp hiçbirini bitirememe sendromuna karşı **Çalışma Masası Kapasite Sınırı (Focus Gate: Maksimum 2 Aktif Proje)**.
-   - Projelerin karmaşık muhasebe kalemlerine boğulmadan kendi teknik şartnamesi (Markdown Spec), çalışma bağlantıları (Repo/Canlı URL) ve ajanda odak seanslarıyla yürütülmesi.
-
-3. **Kişisel Yaşam, Disiplin ve Yapay Zekâ Bağlamı:**
-   - Günlük ajanda & Pomodoro odak seansları (`agenda_items`), alışkanlık/rutin zincirleri (`routines`), seyir defteri (`journal_entries`), hayaller (`dreams`) ve istemci taraflı şifrelenmiş parola kasası (`credentials`).
-   - Tüm bu verilerin yapay zekâ asistanlarına (LLM) tek tıkla aktarılabilecek yapılandırılmış bir **`life.md` (AI Bağlam Dokümanı)** çıktısına dönüştürülmesi.
+> **Bağımsız, öngörülebilir ve tam kullanıcı kontrollü kişisel finans, çalışma masası ve yaşam işletim sistemi.**
 
 ---
 
-## 2. Mimari Evrim: Neden "Bağımsız ve Kontrollü Modüller" (Decoupled Architecture)?
+## 1. Problem: Geliştirici ve Bağımsız Kurucunun Bağlam Dağınıklığı
 
-Pusula'nın ilk tasarım aşamasında *"Sıfır İzolasyon (Zero Silos)"* yaklaşımıyla her işlemin otomatik olarak banka bakiyesini, kredi kartı borcunu, proje maliyetini ve alacak kayıtlarını zincirleme değiştirdiği sıkı bağlı (tightly-coupled) bir köprü kurgulanmıştı.
+Tek başına ürün geliştiren yazılımcılar ve bağımsız üreticiler günlük hayatta üç farklı katmanı aynı anda yönetmek zorundadır:
 
-Ancak gerçek kullanım deneyimi gösterdi ki:
-- Otomatik yan etkiler (bir hareket veya borç kaydının arka planda başka bir hesabın bakiyesini değiştirmesi) zamanla **kontrol edilemez bakiye sapmalarına** ve takip karmaşasına yol açmaktadır.
-- Kullanıcının her modülü kendi gerçekliğiyle, **şeffaf ve manuel kontrol** altında yönetmesi çok daha güvenilir ve öngörülebilirdir.
+1. **Kişisel & Startup Finans Dengesi:**
+   - Kişisel harcamalar ile girişim/iş giderlerinin (`entity_scope`: `personal`, `startup`, `shared`) birbirine karışmaması.
+   - Banka/nakit hesaplar, kredi kartı ekstreleri, yatırım portföyü, çoklu döviz/altın birimli borç-alacak kayıtları (`TRY`, `USD`, `EUR`, `GRAM_ALTIN`, `CEYREK_ALTIN`) ve düzenli gelir/abonelik yükünün tek yerde şeffaf görünmesi.
+   - *"Bu ayki beyan edilen gelirimden sabit taahhütlerimi (abonelik + bu ayın taksitleri) ve değişken harcamalarımı düştüğümde net marjım ne?"* sorusunun kuruş hassasiyetiyle yanıtlanması.
 
-Bu doğrultuda Pusula'nın güncel vizyonu **Bağımsız, İzole ve Manuel Kontrollü Modüller** ilkesine dayanır:
+2. **Proje Portföyü & Odak Disiplini:**
+   - Fikir havuzundan (`Fikir`) üretim tezgâhına (`Planlama`, `Geliştirmede`) geçen işlerin sınırlandırılması.
+   - Aynı anda çok fazla projeye başlayıp yarım bırakma riskine karşı **Tezgâh Kapasite Sınırı (Focus Gate: Maksimum 2 Aktif Proje)**.
+   - Karmaşık proje görev/muhasebe tabloları yerine yalın Markdown şartname (`description`), kısa özet (`summary`), sıradaki somut adım (`next_action`) ve opsiyonel sıfır-yan-etkili finansal atıf (`project_id`).
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        PUSULA BAĞIMSIZ MODÜL EKOSİSTEMİ                     │
-├───────────────────────────┬─────────────────────────┬───────────────────────┤
-│   FİNANS & VARLIK         │   ÜRETİM & ODAK         │   YAŞAM & GÜVENLİK    │
-│                           │                         │                       │
-│ • Hesaplar & Birikim      │ • Proje Çalışma Masası  │ • Rutinler & Streak   │
-│ • Kredi Kartları & Ekstre │   (Maks. 2 Aktif Odak)  │ • Seyir Defteri       │
-│ • Borç / Alacak & Taksit  │ • Markdown Şartname     │ • Hayaller & Vizyon   │
-│ • Gelirler & Abonelikler  │ • Fikir Havuzu          │ • Şifreli Kasa (AES)  │
-│ • Yatırımlar & Hareketler │ • Ajanda & Zamanlayıcı  │ • AI Bağlamı (life.md)│
-└───────────────────────────┴─────────────────────────┴───────────────────────┘
+3. **Günlük Uygulama ve Yapay Zekâ İş Birliği:**
+   - Her güne `/today` (**Bugün**) merkezinden başlayıp ajanda görevlerini, rutin tutarlılığını, günlük notu ve 30 saniyelik akşam check-in'ini tek akışta kapatma.
+   - Tüm yaşam, proje ve finans bağlamını hem `life.md` Markdown çıktısı olarak dışa aktarma hem de **Özel MCP Sunucusu (`/api/mcp`)** üzerinden yapay zekâ asistanlarına güvenli ve denetlenebilir biçimde açma.
+
+---
+
+## 2. Mimari Felsefe: Bağımsız Modüller ve Kontrollü Atomiklik
+
+Pusula, arka planda birbirinin verisini sessizce bozan karmaşık çapraz otomasyonlar yerine **şeffaf ve sınırları net modüller** üzerine kuruludur:
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                         PUSULA MODÜL EKOSİSTEMİ                              │
+├────────────────────────┬─────────────────────────┬───────────────────────────┤
+│  GENEL & GÜNLÜK ODAK   │  FİNANS & VARLIKLAR     │  ÇALIŞMA & KİŞİSEL        │
+│                        │                         │                           │
+│ • Bugün (/today)       │ • Hareketler & Matris   │ • Projeler & Fikir Havuzu │
+│ • Akşam Check-in       │ • Ekstre Ayrıştırıcı    │   (Maks. 2 Aktif Tezgâh)  │
+│ • Haftalık Kapanış     │ • Varlıklar (Hesap,     │ • Ajanda & Yıllık Hedef   │
+│ • Genel Bakış (/)      │   Kart, Yatırım)        │ • Rutinler (30 Günlük     │
+│   (30 Gün Nakit Radar) │ • Bütçe (Gelir, Sabit   │   Tutarlılık)             │
+│                        │   Gider, Borç/Alacak)   │ • Seyir Defteri (Günlük)  │
+└────────────────────────┴─────────────────────────┴───────────────────────────┘
 ```
 
----
+### Temel Tasarım İlkeleri
 
-## 3. Temel Tasarım İlkeleri
+1. **İzole ve Kontrollü Veri Akışı:**
+   - Bir banka ekstresi içe aktarıldığında `observed_balance` anlık görüntüsü ve ekstre etkileri (`financial_effects`) izlenebilir şekilde kaydedilir; tek tıkla atomik geri alma (`rollback_statement_import`) yapılabilir.
+   - Projeler kendi yaşam döngüsünde yaşar; hareketlere, aboneliklere veya gelirlere bağlanan `project_id` yalnızca raporlama/atıf amaçlıdır, hesap bakiyelerini gizli yan etkilerle değiştirmez.
 
-1. **Modüler Bağımsızlık (Decoupled Modules):**
-   Modüller birbirinin verisini gizli yan etkilerle bozmaz. Hesap bakiyeleri (`accounts`), kredi kartı borçları (`credit_cards`), borç/alacak planları (`debts`) ve projeler (`projects`) kendi sınırları içinde bağımsız olarak güncellenir.
+2. **Kuruş Hassasiyeti ve Çift Sayım Koruması:**
+   - Tüm finansal hesaplamalar IEEE-754 kayan nokta hatalarını önlemek amacıyla `round2` (kuruş hassasiyeti) ile yürütülür.
+   - Kredi kartı borç ödemeleri ve hesaplar arası transferler `Hariç` analiz grubunda tutularak tüketim toplamlarında ve aylık harcama matrisinde ikinci kez sayılmaz.
 
-2. **Manuel Kontrol ve Beyan Odaklılık:**
-   - Hesap bakiyeleri ve kart borçları kullanıcının doğrudan kontrolündedir; kullanıcı dilediğinde bakiyesini günceller veya sadece özet ekstre (`summary_only`) ya da tam hareket listesi yükleyebilir.
-   - Aylık bütçe dengesi, karmaşık "Runway" varsayımları yerine doğrudan **Beyan Edilen Aylık Gelir − Sabit Taahhütler (Abonelik + Bu Ayın Taksitleri) − Değişken Harcamalar** formülüyle şeffaf biçimde hesaplanır.
+3. **Odak Kapasitesi Kapısı (Focus Gate):**
+   - `Planlama` ve `Geliştirmede` durumundaki aktif projeler en fazla **2** ile sınırlandırılarak çalışma masası odağı korunur; fikirler `Fikir` durumunda bekler ve tek tıkla tezgâha alınır.
 
-3. **Kuruş Hassasiyeti ve Çift Sayım Koruması (No Double-Counting):**
-   - Tüm finansal hesaplamalar IEEE-754 kayan nokta hatalarını önlemek için kuruş (`integer cents`) tabanlı yürütülür.
-   - Kredi kartı borç ödemeleri ve hesaplar arası transferler `Hariç` grubunda tutularak harcama olarak ikinci kez sayılmaz.
-
-4. **Odak Kapasitesi Kapısı (Focus Gate):**
-   Üreticinin aynı anda 2'den fazla projede aktif geliştirme/planlama yapmasını engelleyen çalışma masası disiplini korunur.
+4. **İstemci Öncelikli Gizlilik & Veri Sahipliği:**
+   - PDF, CSV ve XLSX ekstreleri sunucuya yüklenmeden doğrudan tarayıcı belleğinde (`pdfjs-dist`, `xlsx`) ayrıştırılır.
+   - Kullanıcı tüm verisini `/vault` (**Veri & Yedekleme**) ekranından tam JSON olarak dışa aktarabilir, birleştirebilir veya geri yükleyebilir.
+   - Yapay zekâ erişimleri kapsam bazlı yetki (`read`, `write:life`, `write:finance`), tekil tutar limiti, hız sınırı, idempotency ve tam denetim günlüğü (`mcp_audit_logs`) altında çalışır.
