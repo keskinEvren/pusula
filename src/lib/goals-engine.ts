@@ -112,6 +112,20 @@ export function summarizeYearlyGoals(goals: YearlyGoal[], year: number): YearlyG
 }
 
 /**
+ * Hedefin sayısal ilerleme barı gösterip göstermeyeceğini belirler.
+ * Tekil ("yapıldı / yapılmadı") hedefler (target=1, unit='Adet') sade tikli satır olarak kalır.
+ */
+export function isMeasurableGoal(
+  goal: Pick<YearlyGoal, 'target_value' | 'unit'>
+): boolean {
+  const target = Number(goal.target_value)
+  const unit = (goal.unit || '').trim()
+  if (Number.isFinite(target) && target > 1) return true
+  if (unit !== '' && unit !== 'Adet') return true
+  return false
+}
+
+/**
  * Sayıyı okunaklı biçimde formatlar (tam sayıysa küsüratsız, değilse en fazla 2 ondalık).
  */
 export function formatGoalNumber(val: number): string {

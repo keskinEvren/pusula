@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   calculateGoalProgress,
   getNextGoalStep,
+  isMeasurableGoal,
   summarizeYearlyGoals,
   formatGoalNumber,
 } from '@/lib/goals-engine'
@@ -82,6 +83,16 @@ describe('goals-engine', () => {
       const summary = summarizeYearlyGoals([], 2026)
       expect(summary.total).toBe(0)
       expect(summary.averageProgress).toBe(0)
+    })
+  })
+
+  describe('isMeasurableGoal', () => {
+    it('tekil hedeflerde false, sayısal hedeflerde true döner', () => {
+      expect(isMeasurableGoal({ target_value: 1, unit: 'Adet' })).toBe(false)
+      expect(isMeasurableGoal({ target_value: 1, unit: '' })).toBe(false)
+      expect(isMeasurableGoal({ target_value: 12, unit: 'Adet' })).toBe(true)
+      expect(isMeasurableGoal({ target_value: 800000, unit: '₺' })).toBe(true)
+      expect(isMeasurableGoal({ target_value: 1, unit: '%' })).toBe(true)
     })
   })
 
