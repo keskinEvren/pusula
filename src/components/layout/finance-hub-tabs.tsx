@@ -26,7 +26,7 @@ const HUB_TABS: Record<'assets' | 'commitments', HubTab[]> = {
   ],
   commitments: [
     { href: '/incomes', label: 'Gelirler', icon: Banknote },
-    { href: '/subscriptions', label: 'Abonelikler', icon: CalendarClock },
+    { href: '/subscriptions', label: 'Sabit Giderler', icon: CalendarClock },
     { href: '/debts', label: 'Borç & Alacak', icon: HandCoins },
   ],
 }
@@ -37,7 +37,7 @@ export function FinanceHubTabs({ group }: { group: 'assets' | 'commitments' }) {
 
   return (
     <nav
-      aria-label={group === 'assets' ? 'Varlıklar Sekmeleri' : 'Taahhütler Sekmeleri'}
+      aria-label={group === 'assets' ? 'Varlıklar Sekmeleri' : 'Bütçe Sekmeleri'}
       className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-border/60 bg-card/60 p-1 w-fit max-w-full"
     >
       {tabs.map((tab) => {

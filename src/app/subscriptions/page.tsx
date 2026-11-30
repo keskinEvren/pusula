@@ -508,7 +508,7 @@ export default function SubscriptionsPage() {
     <div className="space-y-6">
       <FinanceHubTabs group="commitments" />
       <PageHeader
-        title="Abonelikler & Sabit Giderler"
+        title="Sabit Giderler & Abonelikler"
         description="Aylık ve yıllık düzenli abonelik ve sabit gider takibi"
         badge={<Badge variant="outline" className="text-xs font-medium">{activeSubs.length} Aktif Gider</Badge>}
         actions={

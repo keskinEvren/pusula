@@ -45,7 +45,7 @@ const navGroups: NavGroup[] = [
     items: [
       { name: 'Hareketler', href: '/transactions', icon: ReceiptText },
       { name: 'Varlıklar', href: '/accounts', icon: Wallet },
-      { name: 'Taahhütler', href: '/incomes', icon: CalendarClock },
+      { name: 'Bütçe', href: '/incomes', icon: CalendarClock },
     ],
   },
   {

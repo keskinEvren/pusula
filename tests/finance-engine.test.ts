@@ -733,6 +733,31 @@ describe('finance-engine', () => {
       expect(alerts[0].daysSinceLastActivity).toBe(56)
       expect(alerts[1].lastTransactionDate).toBeNull()
     })
+
+    it('detectStaleCardStatements borcu 0 olan kartları atlar ve taze card_statements/statement_imports kaydını güncel sayar', () => {
+      const alerts = detectStaleCardStatements(
+        [
+          { id: 'c-paid-old', bank: 'Garanti', card_name: 'Bonus', current_debt: 0 },
+          { id: 'c-imported-recently', bank: 'Akbank', card_name: 'Axess', current_debt: 2400 },
+          { id: 'c-stmt-date-fresh', bank: 'Ziraat', card_name: 'Bankkart', current_debt: 1800 },
+          { id: 'c-really-stale', bank: 'İş', card_name: 'Maximum', current_debt: 900 },
+        ],
+        [
+          { card_id: 'c-paid-old', date: '2026-09-01' },
+          { card_id: 'c-stmt-date-fresh', date: '2026-10-10' },
+          { card_id: 'c-really-stale', date: '2026-10-01' },
+        ],
+        '2026-11-30',
+        30,
+        [
+          { card_id: 'c-imported-recently', statement_date: null, created_at: '2026-11-28T10:00:00Z' },
+          { card_id: 'c-stmt-date-fresh', statement_date: '2026-11-20', created_at: '2026-11-21T08:00:00Z' },
+        ]
+      )
+
+      expect(alerts.map((a) => a.cardId)).toEqual(['c-really-stale'])
+      expect(alerts[0].daysSinceLastActivity).toBe(60)
+    })
   })
 
   describe('Entity Scope Ayrıştırma (Kişisel / Startup / Ortak)', () => {
@@ -816,6 +841,24 @@ describe('finance-engine', () => {
       expect(pnl.directRevenue).toBe(8000)
       expect(pnl.netPnL).toBe(6800)
       expect(pnl.linkedCounts).toEqual({ transactions: 3, subscriptions: 1, incomes: 1 })
+    })
+
+    it('calculateProjectFinanceSummary tarih sırasından bağımsız şekilde iadeleri giderden düşer', async () => {
+      const { calculateProjectFinanceSummary } = await import('@/lib/finance-engine')
+      // Önce İade (ör. date desc sıralı liste), sonra Harcama geldiğinde iade kaybolmamalı
+      const pnl = calculateProjectFinanceSummary({
+        transactions: [
+          { type: 'İade', amount: 300, analysis_group: 'İş' },
+          { type: 'Harcama', amount: 1500, analysis_group: 'İş' },
+          { type: 'Gelir', amount: 2000, analysis_group: 'İş' },
+        ],
+        subscriptions: [],
+        incomes: [],
+      })
+
+      expect(pnl.directExpense).toBe(1200)
+      expect(pnl.directRevenue).toBe(2000)
+      expect(pnl.netPnL).toBe(800)
     })
 
     it('döviz ve altın cinsinden borç/alacakları canlı kur ile TRYye çevirir ve net varlığa yansıtır', async () => {

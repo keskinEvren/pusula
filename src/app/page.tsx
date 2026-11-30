@@ -31,6 +31,7 @@ import { EveningCheckinModal } from '@/components/modals/evening-checkin-modal'
 import {
   calculateNetWorth,
   calculateScopedNetWorth,
+  convertDebtAmountToTry,
   matchesEntityScope,
   matchesTransactionScope,
   projectSixMonthCashLoad,
@@ -72,6 +73,9 @@ export default function DashboardPage() {
   const [investments, setInvestments] = useState<Investment[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
   const [cardTxActivity, setCardTxActivity] = useState<Array<{ card_id: string | null; date: string | null }>>([])
+  const [cardStatementActivity, setCardStatementActivity] = useState<
+    Array<{ card_id: string | null; statement_date?: string | null; created_at?: string | null }>
+  >([])
   const [marketRates, setMarketRates] = useState<Record<string, number>>({ USD: 35.0, EUR: 38.0 })
   const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [loading, setLoading] = useState(true)
@@ -94,6 +98,8 @@ export default function DashboardPage() {
           incsRes,
           instsRes,
           cardTxRes,
+          cardStatementsRes,
+          statementImportsRes,
         ] = await Promise.all([
           supabase.from('accounts').select('*'),
           supabase.from('credit_cards').select('*'),
@@ -109,7 +115,12 @@ export default function DashboardPage() {
             .select('card_id, date')
             .not('card_id', 'is', null)
             .order('date', { ascending: false })
-            .limit(250),
+            .limit(1000),
+          supabase.from('card_statements').select('card_id, statement_date, created_at'),
+          supabase
+            .from('statement_imports')
+            .select('card_id, statement_date, created_at, status')
+            .not('card_id', 'is', null),
         ])
 
         if (accs) setAccounts(accs)
@@ -122,6 +133,10 @@ export default function DashboardPage() {
         if (invsRes?.data) setInvestments(invsRes.data)
         if (incsRes?.data) setIncomes(incsRes.data)
         if (cardTxRes?.data) setCardTxActivity(cardTxRes.data)
+        const validImports = (statementImportsRes?.data || []).filter(
+          (imp) => imp.status !== 'ROLLED_BACK' && imp.status !== 'FAILED'
+        )
+        setCardStatementActivity([...(cardStatementsRes?.data || []), ...validImports])
       } catch (err) {
         console.error('Error loading dashboard:', err)
       } finally {
@@ -229,6 +244,10 @@ export default function DashboardPage() {
     const allowedCardIds = new Set(scopedCards.map((c) => c.id))
     return cardTxActivity.filter((tx) => tx.card_id && allowedCardIds.has(tx.card_id))
   }, [cardTxActivity, scopedCards])
+  const scopedCardStatementActivity = useMemo(() => {
+    const allowedCardIds = new Set(scopedCards.map((c) => c.id))
+    return cardStatementActivity.filter((st) => st.card_id && allowedCardIds.has(st.card_id))
+  }, [cardStatementActivity, scopedCards])
 
   const scopedNetWorthSummary = useMemo(
     () => calculateScopedNetWorth(accounts, debts, cards, investments, marketRates),
@@ -248,11 +267,16 @@ export default function DashboardPage() {
     [scopedSubscriptions]
   )
 
-  // Strictly filter installments to debt obligations ('Borç'), excluding receivable inflows ('Alacak')
+  // Strictly filter installments to debt obligations ('Borç') and convert non-TRY amounts to TRY via marketRates
   const pendingDebtInstallments = useMemo(() => {
-    const debtMap = new Map(scopedDebts.map((d) => [d.id, d.type]))
-    return scopedDebtInstallments.filter((inst) => debtMap.get(inst.debt_id) === 'Borç')
-  }, [scopedDebtInstallments, scopedDebts])
+    const debtMap = new Map(scopedDebts.map((d) => [d.id, d]))
+    return scopedDebtInstallments
+      .filter((inst) => debtMap.get(inst.debt_id)?.type === 'Borç')
+      .map((inst) => ({
+        ...inst,
+        amount: convertDebtAmountToTry(inst.amount, debtMap.get(inst.debt_id)?.currency, marketRates),
+      }))
+  }, [scopedDebtInstallments, scopedDebts, marketRates])
 
   const cashForecast = useMemo(
     () => projectSixMonthCashLoad(activeSubs, pendingDebtInstallments, 6, marketRates),
@@ -363,8 +387,15 @@ export default function DashboardPage() {
   )
 
   const staleCardAlerts = useMemo(
-    () => detectStaleCardStatements(scopedCards, scopedCardTxActivity),
-    [scopedCards, scopedCardTxActivity]
+    () =>
+      detectStaleCardStatements(
+        scopedCards,
+        scopedCardTxActivity,
+        undefined,
+        30,
+        scopedCardStatementActivity
+      ),
+    [scopedCards, scopedCardTxActivity, scopedCardStatementActivity]
   )
 
   // 7. Capacity rule (Active planning + dev >= 2)

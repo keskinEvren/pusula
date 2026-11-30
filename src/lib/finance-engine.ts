@@ -1105,7 +1105,7 @@ export interface StaleCardStatementAlert {
 }
 
 /**
- * 30+ gündür yeni hareket / ekstre kaydı işlenmemiş aktif kredi kartlarını tespit eder.
+ * 30+ gündür yeni hareket / ekstre kaydı işlenmemiş aktif (borçlu) kredi kartlarını tespit eder.
  */
 export function detectStaleCardStatements(
   cards: Array<{
@@ -1119,36 +1119,51 @@ export function detectStaleCardStatements(
     date?: string | null
   }> = [],
   referenceDate?: string | Date,
-  staleThresholdDays = 30
+  staleThresholdDays = 30,
+  statementActivity: Array<{
+    card_id?: string | null
+    statement_date?: string | null
+    created_at?: string | null
+  }> = []
 ): StaleCardStatementAlert[] {
   const today = resolveReferenceYmd(referenceDate)
   const latestDateByCard = new Map<string, string>()
 
-  for (const tx of transactions || []) {
-    if (!tx.card_id || !tx.date) continue
-    const ymd = tx.date.slice(0, 10)
-    const prev = latestDateByCard.get(tx.card_id)
+  const recordActivityDate = (cardId: string | null | undefined, rawDate: string | null | undefined) => {
+    if (!cardId || !rawDate) return
+    const ymd = rawDate.slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return
+    const prev = latestDateByCard.get(cardId)
     if (!prev || ymd > prev) {
-      latestDateByCard.set(tx.card_id, ymd)
+      latestDateByCard.set(cardId, ymd)
     }
+  }
+
+  for (const tx of transactions || []) {
+    recordActivityDate(tx.card_id, tx.date)
+  }
+
+  for (const st of statementActivity || []) {
+    recordActivityDate(st.card_id, st.statement_date)
+    recordActivityDate(st.card_id, st.created_at)
   }
 
   const alerts: StaleCardStatementAlert[] = []
   for (const card of cards || []) {
     const debt = round2(Number(card.current_debt || 0))
+    if (debt <= 0) continue
+
     const lastTx = latestDateByCard.get(card.id) || null
 
     if (!lastTx) {
-      if (debt > 0) {
-        alerts.push({
-          cardId: card.id,
-          bank: card.bank || '',
-          cardName: card.card_name || 'Kredi Kartı',
-          currentDebt: debt,
-          lastTransactionDate: null,
-          daysSinceLastActivity: null,
-        })
-      }
+      alerts.push({
+        cardId: card.id,
+        bank: card.bank || '',
+        cardName: card.card_name || 'Kredi Kartı',
+        currentDebt: debt,
+        lastTransactionDate: null,
+        daysSinceLastActivity: null,
+      })
       continue
     }
 
@@ -1321,15 +1336,16 @@ export function calculateProjectFinanceSummary(params: {
     }
   }
 
-  let directExpense = 0
+  let grossExpense = 0
+  let totalRefunds = 0
   let directRevenue = 0
   for (const tx of txs) {
     const amt = Math.abs(Number(tx.amount || 0))
     if (amt <= 0) continue
     if (tx.type === 'Harcama' || tx.type === 'Finansman/Masraf') {
-      directExpense += amt
+      grossExpense += amt
     } else if (tx.type === 'İade') {
-      directExpense = Math.max(0, directExpense - amt)
+      totalRefunds += amt
     } else if (tx.type === 'Gelir' || tx.type === 'Tahsilat') {
       directRevenue += amt
     }
@@ -1337,7 +1353,7 @@ export function calculateProjectFinanceSummary(params: {
 
   const roundedBurn = round2(monthlyRecurringBurn)
   const roundedMrr = round2(monthlyRecurringRevenue)
-  const roundedExpense = round2(directExpense)
+  const roundedExpense = round2(Math.max(0, grossExpense - totalRefunds))
   const roundedRevenue = round2(directRevenue)
 
   return {
