@@ -1186,6 +1186,62 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
     )
     expect(restored.rows).toEqual([{ id: goalId, title: '2 Ürün Yayına Al', current_value: '1.00' }])
   })
+
+  it('043_transaction_categories persists category on fn_commit_statement_import_atomic and validates constraints', async () => {
+    await asUser(userA)
+    const cardId = '63636363-0001-4000-8000-000000000001'
+    await db.query(
+      `insert into public.credit_cards (id, user_id, bank, card_name, last_four) values ($1, $2, 'Akbank', 'Axess', '1697')`,
+      [cardId, userA]
+    )
+
+    await expect(
+      db.query(
+        `insert into public.merchant_mappings (user_id, raw_pattern, merchant_name, default_group, default_category)
+         values ($1, 'TEST', 'Test', 'Kişisel', 'Geçersiz Kategori')`,
+        [userA]
+      )
+    ).rejects.toThrow(/check constraint/)
+
+    const commitRes = await db.query<{ result: { success: boolean; inserted_transactions: number } }>(
+      'select fn_commit_statement_import_atomic($1::jsonb) as result',
+      [
+        JSON.stringify({
+          user_id: userA,
+          idempotency_key: 'cat-import-test-1',
+          parser_version: 'v-test',
+          file_name: 'axess.pdf',
+          import_type: 'credit_card',
+          bank: 'Akbank',
+          card_id: cardId,
+          statement_date: '2026-11-25',
+          statement_debt: 1500,
+          transactions: [
+            {
+              row_index: 0,
+              date: '2026-11-20',
+              direction: 'outflow',
+              type: 'Harcama',
+              description: 'FILE NAZENIN/USKUDAR',
+              merchant: 'File Market',
+              amount: 364,
+              analysis_group: 'Kişisel',
+              category: 'Süpermarket & Market',
+              source_fingerprint: 'fp-cat-1',
+              weak_fingerprint: 'wfp-cat-1',
+              fingerprint_strength: 'strong',
+            },
+          ],
+        }),
+      ]
+    )
+
+    expect(commitRes.rows[0].result.success).toBe(true)
+    const txRow = await db.query<{ merchant: string; category: string }>(
+      `select merchant, category from public.transactions where source_fingerprint='fp-cat-1'`
+    )
+    expect(txRow.rows).toEqual([{ merchant: 'File Market', category: 'Süpermarket & Market' }])
+  })
 })
 
 

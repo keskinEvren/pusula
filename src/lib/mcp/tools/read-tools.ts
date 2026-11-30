@@ -11,6 +11,10 @@ import {
   isMeasurableGoal,
   summarizeYearlyGoals,
 } from '@/lib/goals-engine'
+import {
+  buildMonthlySpendingMatrix,
+  groupUncategorizedMerchants,
+} from '@/lib/spending-categories'
 import type { PusulaVaultData } from '@/lib/vault-engine'
 import { hasMcpScope } from '../auth'
 import { withMcpAudit } from '../audit'
@@ -565,6 +569,99 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
               goals,
             }),
           }
+        }
+      )
+  )
+
+  server.registerTool(
+    'list_uncategorized_merchants',
+    {
+      title: 'Kategorisiz İşyerlerini Listele',
+      description:
+        'Harcama kategorisi atanmamış veya Diğer kalmış işlemleri normalize edilmiş işyeri bazında gruplayarak döner.',
+      inputSchema: z.object({
+        months: z.number().int().min(1).max(24).optional(),
+        card_id: z.string().uuid().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'list_uncategorized_merchants', scope: 'read', input: args, entityType: 'transactions' },
+        async () => {
+          const months = args.months ?? 12
+          const now = new Date()
+          const start = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
+          const startYmd = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-01`
+
+          let q = ctx.supabase
+            .from('transactions')
+            .select('id, type, amount, analysis_group, category, description, merchant, card_id, date')
+            .eq('user_id', ctx.userId)
+            .gte('date', startYmd)
+            .order('date', { ascending: false })
+            .limit(2000)
+
+          if (args.card_id) q = q.eq('card_id', args.card_id)
+
+          const { data, error } = await q
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+
+          const groups = groupUncategorizedMerchants(data || [])
+          return {
+            result: mcpOk({
+              group_count: groups.length,
+              total_uncategorized_transactions: groups.reduce((s, g) => s + g.count, 0),
+              groups,
+            }),
+          }
+        }
+      )
+  )
+
+  server.registerTool(
+    'get_monthly_spending_matrix',
+    {
+      title: 'Aylık Harcama Matrisi Getir',
+      description:
+        'Son N ay için 13 harcama kategorisi bazında aylık toplamları, ortalamayı ve son ay payını döner.',
+      inputSchema: z.object({
+        months: z.number().int().min(1).max(12).optional(),
+        source: z.enum(['all', 'cards', 'accounts']).optional(),
+        card_id: z.string().uuid().optional(),
+        analysis_group: z.enum(['all', 'Kişisel', 'İş']).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'get_monthly_spending_matrix', scope: 'read', input: args, entityType: 'transactions' },
+        async () => {
+          const months = args.months ?? 6
+          const now = new Date()
+          const start = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
+          const startYmd = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-01`
+
+          const { data, error } = await ctx.supabase
+            .from('transactions')
+            .select('id, date, type, amount, analysis_group, category, card_id, account_id')
+            .eq('user_id', ctx.userId)
+            .gte('date', startYmd)
+            .order('date', { ascending: false })
+            .limit(3000)
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+
+          const sourceFilter = args.card_id || args.source || 'cards'
+          const matrix = buildMonthlySpendingMatrix(data || [], {
+            months,
+            sourceFilter,
+            groupFilter: args.analysis_group || 'all',
+          })
+
+          return { result: mcpOk(matrix) }
         }
       )
   )

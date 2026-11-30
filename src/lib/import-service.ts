@@ -485,6 +485,7 @@ async function commitStatementBatchAtomic(
       merchant: transaction.merchant,
       amount: transaction.amount,
       analysis_group: sanitizeAnalysisGroup(transaction.analysis_group),
+      category: transaction.category || null,
       recurrence: transaction.recurrence || null,
       classification_status: transaction.classification_status || 'UNKNOWN',
       confidence: transaction.confidence,

@@ -23,6 +23,7 @@ import {
   RotateCcw,
   X,
   Loader2,
+  Grid3X3,
 } from 'lucide-react'
 import {
   parsePageResults,
@@ -54,6 +55,8 @@ import { PageHeader } from '@/components/layout/page-header'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { HeroCurrencyInput } from '@/components/ui/hero-currency-input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { SpendingMatrixView } from '@/components/finance/spending-matrix-view'
+import { SPENDING_CATEGORY_STYLES, normalizeSpendingCategory } from '@/lib/spending-categories'
 import { useToast } from '@/lib/toast-context'
 import type { Transaction, CreditCard, Account, Project } from '@/types/database'
 
@@ -99,6 +102,10 @@ function TransactionsContent() {
     onConfirm: async () => {},
     isLoading: false,
   })
+
+  // View Mode: 'list' | 'matrix'
+  const [viewMode, setViewMode] = useState<'list' | 'matrix'>('list')
+  const [matrixCardId, setMatrixCardId] = useState<string | null>(null)
 
   // Segment Tab: 'all' | 'cards' | 'accounts'
   const [segmentTab, setSegmentTab] = useState<'all' | 'cards' | 'accounts'>('all')
@@ -177,6 +184,10 @@ function TransactionsContent() {
 
   // Sync with URL Search Params (F15: handle param removal as reset)
   useEffect(() => {
+    const view = searchParams.get('view')
+    setViewMode(view === 'matrix' ? 'matrix' : 'list')
+    const cardParam = searchParams.get('card')
+    setMatrixCardId(cardParam)
     const month = searchParams.get('month')
     setMonthFilter(month || 'ALL')
     const group = searchParams.get('group')
@@ -714,8 +725,49 @@ function TransactionsContent() {
         }
       />
 
-      {/* Segment Selector Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3" role="tablist" aria-label="Hareket Görünümü">
+      {/* Top View Mode Switcher: İşlem Listesi / Harcama Matrisi */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="inline-flex items-center rounded-xl border border-border bg-card p-1 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={cn(
+              'flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all',
+              viewMode === 'list'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            )}
+          >
+            <ReceiptText className="h-3.5 w-3.5" />
+            <span>İşlem Listesi</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('matrix')}
+            className={cn(
+              'flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all',
+              viewMode === 'matrix'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            )}
+          >
+            <Grid3X3 className="h-3.5 w-3.5" />
+            <span>Harcama Matrisi</span>
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'matrix' ? (
+        <SpendingMatrixView
+          initialCardId={matrixCardId}
+          cards={cards}
+          accounts={accounts}
+          onTransactionsMutated={resetAndReload}
+        />
+      ) : (
+        <>
+          {/* Segment Selector Tabs */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3" role="tablist" aria-label="Hareket Görünümü">
         <button
           type="button"
           role="tab"
@@ -941,6 +993,20 @@ function TransactionsContent() {
                     >
                       {tx.analysis_group}
                     </Badge>
+                    {(() => {
+                      const cat = normalizeSpendingCategory(tx.category)
+                      if (!cat) return null
+                      return (
+                        <span
+                          className={cn(
+                            'inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-medium',
+                            SPENDING_CATEGORY_STYLES[cat]
+                          )}
+                        >
+                          {cat}
+                        </span>
+                      )
+                    })()}
                   </div>
 
                   <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
@@ -1114,20 +1180,36 @@ function TransactionsContent() {
                       )}
                     </td>
                     <td className="p-3 font-sans">
-                      <Badge
-                        variant={
-                          tx.analysis_group === 'İş'
-                            ? 'primary'
-                            : tx.analysis_group === 'Finansman'
-                            ? 'destructive'
-                            : (tx.analysis_group as string) === 'Gelir'
-                            ? 'success'
-                            : 'outline'
-                        }
-                        className="text-[11px]"
-                      >
-                        {tx.analysis_group}
-                      </Badge>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Badge
+                          variant={
+                            tx.analysis_group === 'İş'
+                              ? 'primary'
+                              : tx.analysis_group === 'Finansman'
+                              ? 'destructive'
+                              : (tx.analysis_group as string) === 'Gelir'
+                              ? 'success'
+                              : 'outline'
+                          }
+                          className="text-[11px]"
+                        >
+                          {tx.analysis_group}
+                        </Badge>
+                        {(() => {
+                          const cat = normalizeSpendingCategory(tx.category)
+                          if (!cat) return null
+                          return (
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap',
+                                SPENDING_CATEGORY_STYLES[cat]
+                              )}
+                            >
+                              {cat}
+                            </span>
+                          )
+                        })()}
+                      </div>
                     </td>
                     <td className="p-3 text-right font-bold whitespace-nowrap">
                       <span
@@ -1192,6 +1274,8 @@ function TransactionsContent() {
           )}
         </div>
       </Card>
+        </>
+      )}
 
       {/* Add Transaction Modal */}
       <Modal

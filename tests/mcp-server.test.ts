@@ -555,4 +555,34 @@ describe('MCP debt tools', () => {
     expect(listed.count).toBe(0)
     expect(listed.goals).toEqual([])
   })
+
+  it('registers list_uncategorized_merchants, get_monthly_spending_matrix, and apply_merchant_category_rule via Pusula MCP', async ({ onTestFinished }) => {
+    onTestFinished(await connect({}, ['read', 'write:finance']))
+    const { tools } = await client.listTools()
+    const toolNames = tools.map((t) => t.name)
+    expect(toolNames).toContain('list_uncategorized_merchants')
+    expect(toolNames).toContain('get_monthly_spending_matrix')
+    expect(toolNames).toContain('apply_merchant_category_rule')
+
+    const matrixRes = await client.callTool({
+      name: 'get_monthly_spending_matrix',
+      arguments: { months: 6, source: 'cards' },
+    })
+    const matrix = parseSuccess(matrixRes) as { months: string[]; rows: unknown[] }
+    expect(matrix.months).toHaveLength(6)
+    expect(matrix.rows.length).toBe(13)
+
+    const ruleRes = await client.callTool({
+      name: 'apply_merchant_category_rule',
+      arguments: {
+        raw_pattern: 'NEVMEKAN',
+        merchant_name: 'Nevmekan Kuzguncuk',
+        category: 'Yeme & İçme',
+      },
+    })
+    const applied = parseSuccess(ruleRes) as { success: boolean; category: string; raw_pattern: string }
+    expect(applied.success).toBe(true)
+    expect(applied.category).toBe('Yeme & İçme')
+    expect(applied.raw_pattern).toBe('NEVMEKAN')
+  })
 })

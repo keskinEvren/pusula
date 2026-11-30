@@ -15,6 +15,7 @@ import {
   Edit2,
   UploadCloud,
   Banknote,
+  Grid3X3,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency, formatDate, formatLocalDateInput, cn } from '@/lib/utils'
@@ -559,16 +560,27 @@ export default function CardsPage() {
                       )}
                     </div>
 
-                    {/* Ödeme Yap Butonu */}
-                    <Button
-                      size="sm"
-                      onClick={() => handleOpenPaymentModal(card)}
-                      disabled={!hasDebt}
-                      className="w-full gap-2 mt-2 shadow-sm font-semibold"
-                    >
-                      <Banknote className="h-4 w-4" />
-                      <span>Ödeme Yap</span>
-                    </Button>
+                    {/* Ödeme Yap & Harcama Matrisi */}
+                    <div className="flex items-center gap-2 mt-2">
+                      <Button
+                        size="sm"
+                        onClick={() => handleOpenPaymentModal(card)}
+                        disabled={!hasDebt}
+                        className="flex-1 gap-2 shadow-sm font-semibold"
+                      >
+                        <Banknote className="h-4 w-4" />
+                        <span>Ödeme Yap</span>
+                      </Button>
+                      <Link
+                        href={`/transactions?view=matrix&card=${card.id}`}
+                        title="Bu kartın aylık harcama matrisini gör"
+                      >
+                        <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+                          <Grid3X3 className="h-3.5 w-3.5" />
+                          <span>Matris</span>
+                        </Button>
+                      </Link>
+                    </div>
                   </CardContent>
                 </Card>
               )

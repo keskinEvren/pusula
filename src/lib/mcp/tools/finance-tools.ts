@@ -1,6 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { round2 } from '@/lib/finance-engine'
+import {
+  SPENDING_CATEGORIES,
+  normalizeMerchantKey,
+  type SpendingCategory,
+} from '@/lib/spending-categories'
 import type { Database } from '@/types/database'
 import { withMcpAudit } from '../audit'
 import {
@@ -685,6 +690,136 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
           return {
             result: mcpOk(payload),
             entityId: typeof rpcRes.transaction_id === 'string' ? rpcRes.transaction_id : null,
+          }
+        }
+      )
+  )
+
+  server.registerTool(
+    'apply_merchant_category_rule',
+    {
+      title: 'İşyeri Kategori Kuralı Kaydet ve Uygula',
+      description:
+        'Bir işyeri deseni için kalıcı harcama kategorisi kuralı kaydeder ve eşleşen geçmiş hareketleri günceller.',
+      annotations: { destructiveHint: false },
+      inputSchema: z.object({
+        raw_pattern: z.string().min(2).max(160),
+        merchant_name: z.string().min(1).max(160).optional(),
+        category: z.enum(SPENDING_CATEGORIES),
+        default_group: z.enum(['Kişisel', 'İş', 'Finansman']).optional(),
+        apply_to_existing: z.boolean().optional(),
+      }),
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        {
+          toolName: 'apply_merchant_category_rule',
+          scope: 'write:finance',
+          input: args,
+          entityType: 'merchant_mapping',
+        },
+        async () => {
+          const patternUpper = args.raw_pattern.trim().toLocaleUpperCase('tr-TR')
+          const merchantName = (args.merchant_name || args.raw_pattern).trim()
+          const defaultGroup = args.default_group || 'Kişisel'
+          const category: SpendingCategory = args.category
+
+          const { data: existingList, error: listErr } = await ctx.supabase
+            .from('merchant_mappings')
+            .select('*')
+            .eq('user_id', ctx.userId)
+
+          if (listErr) {
+            return { result: mcpErr(listErr.message), errorMessage: listErr.message }
+          }
+
+          const existing = (existingList || []).find(
+            (m) => (m.raw_pattern || '').trim().toLocaleUpperCase('tr-TR') === patternUpper
+          )
+
+          let savedRuleId: string | null = null
+          if (existing) {
+            const { data: upd, error: updErr } = await ctx.supabase
+              .from('merchant_mappings')
+              .update({
+                merchant_name: merchantName,
+                default_group: defaultGroup,
+                default_category: category,
+              })
+              .eq('id', existing.id)
+              .eq('user_id', ctx.userId)
+              .select('id')
+              .single()
+            if (updErr) return { result: mcpErr(updErr.message), errorMessage: updErr.message }
+            savedRuleId = upd.id
+          } else {
+            const { data: ins, error: insErr } = await ctx.supabase
+              .from('merchant_mappings')
+              .insert({
+                user_id: ctx.userId,
+                raw_pattern: patternUpper,
+                merchant_name: merchantName,
+                default_group: defaultGroup,
+                default_category: category,
+              })
+              .select('id')
+              .single()
+            if (insErr) return { result: mcpErr(insErr.message), errorMessage: insErr.message }
+            savedRuleId = ins.id
+          }
+
+          let updatedTransactionsCount = 0
+          if (args.apply_to_existing !== false) {
+            const { data: txs, error: txErr } = await ctx.supabase
+              .from('transactions')
+              .select('id, description, merchant, type, analysis_group')
+              .eq('user_id', ctx.userId)
+              .limit(3000)
+
+            if (txErr) return { result: mcpErr(txErr.message), errorMessage: txErr.message }
+
+            const matchingIds = (txs || [])
+              .filter((t) => {
+                if (t.type === 'Transfer' || t.type === 'Kart Ödemesi' || t.analysis_group === 'Hariç') {
+                  return false
+                }
+                const descUpper = (t.description || '').toLocaleUpperCase('tr-TR')
+                const merchUpper = (t.merchant || '').toLocaleUpperCase('tr-TR')
+                const normKey = normalizeMerchantKey(t.description, t.merchant)
+                return (
+                  descUpper.includes(patternUpper) ||
+                  merchUpper.includes(patternUpper) ||
+                  normKey.includes(patternUpper)
+                )
+              })
+              .map((t) => t.id)
+
+            for (let i = 0; i < matchingIds.length; i += 200) {
+              const chunk = matchingIds.slice(i, i + 200)
+              const { error: patchErr } = await ctx.supabase
+                .from('transactions')
+                .update({
+                  category,
+                  ...(args.merchant_name ? { merchant: merchantName } : {}),
+                })
+                .in('id', chunk)
+                .eq('user_id', ctx.userId)
+              if (patchErr) return { result: mcpErr(patchErr.message), errorMessage: patchErr.message }
+              updatedTransactionsCount += chunk.length
+            }
+          }
+
+          return {
+            result: mcpOk({
+              success: true,
+              rule_id: savedRuleId,
+              raw_pattern: patternUpper,
+              merchant_name: merchantName,
+              category,
+              updated_transactions_count: updatedTransactionsCount,
+            }),
+            entityId: savedRuleId,
           }
         }
       )

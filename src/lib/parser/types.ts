@@ -33,6 +33,7 @@ export interface ExtractedTransaction {
   amount: number
   type: string
   analysis_group: string
+  category?: string | null
   direction?: 'inflow' | 'outflow' // Gelen (+) / Giden (-)
   recurrence?: string
   confidence: 'high' | 'medium' | 'low'

@@ -560,6 +560,7 @@ export interface Database {
           description: string
           amount: number
           analysis_group: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          category?: string | null
           merchant: string | null
           recurrence: string | null
           statement_date: string | null
@@ -589,6 +590,7 @@ export interface Database {
           description: string
           amount?: number
           analysis_group?: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          category?: string | null
           merchant?: string | null
           recurrence?: string | null
           statement_date?: string | null
@@ -618,6 +620,7 @@ export interface Database {
           description?: string
           amount?: number
           analysis_group?: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          category?: string | null
           merchant?: string | null
           recurrence?: string | null
           statement_date?: string | null
@@ -646,6 +649,7 @@ export interface Database {
           raw_pattern: string
           merchant_name: string
           default_group: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          default_category?: string | null
           created_at: string
         }
         Insert: {
@@ -654,6 +658,7 @@ export interface Database {
           raw_pattern: string
           merchant_name: string
           default_group?: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          default_category?: string | null
           created_at?: string
         }
         Update: {
@@ -662,6 +667,7 @@ export interface Database {
           raw_pattern?: string
           merchant_name?: string
           default_group?: 'Kişisel' | 'İş' | 'Finansman' | 'Hariç'
+          default_category?: string | null
         }
         Relationships: []
       }

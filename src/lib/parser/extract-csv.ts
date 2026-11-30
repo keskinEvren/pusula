@@ -109,7 +109,7 @@ export async function extractFromCSVOrExcel(
         type = 'İade'
       }
 
-      const { merchant, analysis_group, type: mappedType, recurrence } = matchMerchant(repairedDesc, userMappings)
+      const { merchant, analysis_group, category, type: mappedType, recurrence } = matchMerchant(repairedDesc, userMappings)
 
       const finalType = mappedType || type
       const finalGroup = finalType === 'Kart Ödemesi' ? 'Hariç' : analysis_group
@@ -123,6 +123,7 @@ export async function extractFromCSVOrExcel(
         amount: amountNum,
         type: finalType,
         analysis_group: finalGroup,
+        category: finalGroup === 'Hariç' ? null : category,
         recurrence,
         confidence: 'high',
         classification_status: 'HIGH_CONFIDENCE',

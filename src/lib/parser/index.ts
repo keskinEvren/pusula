@@ -272,10 +272,11 @@ export function parseStatementLines(
       detectedType = 'Nakit Avans'
     }
 
-    const { merchant, analysis_group, type: mappedType, recurrence } = matchMerchant(rawDesc, userMappings)
+    const { merchant, analysis_group, category, type: mappedType, recurrence } = matchMerchant(rawDesc, userMappings)
 
     const finalType = mappedType || detectedType
     const finalGroup = finalType === 'Kart Ödemesi' ? 'Hariç' : analysis_group
+    const finalCategory = finalGroup === 'Hariç' ? null : category
     const finalRecurrence = taksitStr ? `Taksit (${taksitStr})` : recurrence
 
     idx++
@@ -287,6 +288,7 @@ export function parseStatementLines(
       amount: absAmount,
       type: finalType,
       analysis_group: finalGroup,
+      category: finalCategory,
       recurrence: finalRecurrence,
       confidence: 'high',
       classification_status: 'HIGH_CONFIDENCE',
