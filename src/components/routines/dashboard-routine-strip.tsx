@@ -4,16 +4,14 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import {
   Orbit,
-  Flame,
   Check,
   ChevronRight,
-  Sparkles,
   Moon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { requireMutationData } from '@/lib/supabase/mutation'
+import { DynamicIcon } from '@/components/ui/icon-picker'
 import { useToast } from '@/lib/toast-context'
-import { isUUID } from '@/lib/utils'
 import type { Routine, RoutineLog } from '@/types/database'
 import {
   getCurrentTimeBlock,
@@ -23,9 +21,6 @@ import {
   DAILY_COMPLETION_META,
   getRoutineStartDate,
 } from '@/lib/routines-engine'
-
-const STORAGE_KEY_ROUTINES = 'pusula_local_routines'
-const STORAGE_KEY_LOGS = 'pusula_local_routine_logs'
 
 export function DashboardRoutineStrip({
   onOpenEveningCheckin,
@@ -46,71 +41,27 @@ export function DashboardRoutineStrip({
       const supabase = createClient()
 
       try {
-        const { data: rData, error: rError } = await supabase
-          .from('routines')
-          .select('*')
-          .eq('is_active', true)
-          .order('order_index', { ascending: true })
+        const [{ data: rData, error: rError }, { data: lData, error: lError }] = await Promise.all([
+          supabase
+            .from('routines')
+            .select('*')
+            .eq('is_active', true)
+            .order('order_index', { ascending: true }),
+          supabase
+            .from('routine_logs')
+            .select('*')
+            .eq('log_date', todayStr),
+        ])
 
-        if (rError) {
-          // DB hatası — localStorage fallback
-          const localRoutines = localStorage.getItem(STORAGE_KEY_ROUTINES)
-          if (localRoutines) {
-            try {
-              const parsed = JSON.parse(localRoutines) as Routine[]
-              const cleaned = Array.isArray(parsed) ? parsed.filter((r) => !r.id?.startsWith?.('sample-')) : []
-              setRoutines(cleaned)
-            } catch {
-              setRoutines([])
-            }
-          } else {
-            setRoutines([])
-          }
-        } else if (rData && rData.length > 0) {
-          const validData = rData.filter((r: any) => !r.id?.startsWith?.('sample-'))
-          setRoutines(validData as Routine[])
-        } else {
-          // DB boş — yerel kontrol
-          const localRoutines = localStorage.getItem(STORAGE_KEY_ROUTINES)
-          if (localRoutines) {
-            try {
-              const parsed = JSON.parse(localRoutines) as Routine[]
-              const cleaned = Array.isArray(parsed) ? parsed.filter((r) => !r.id?.startsWith?.('sample-')) : []
-              setRoutines(cleaned)
-            } catch {
-              setRoutines([])
-            }
-          } else {
-            setRoutines([])
-          }
-        }
+        if (rError) throw rError
+        if (lError) throw lError
 
-        const { data: lData } = await supabase
-          .from('routine_logs')
-          .select('*')
-          .eq('log_date', todayStr)
-
-        if (lData && lData.length > 0) {
-          setLogs(lData as RoutineLog[])
-        } else {
-          const localLogs = localStorage.getItem(STORAGE_KEY_LOGS)
-          setLogs(localLogs ? JSON.parse(localLogs) : [])
-        }
+        setRoutines((rData || []) as Routine[])
+        setLogs((lData || []) as RoutineLog[])
       } catch (err) {
         console.error('Dashboard routine strip load error:', err)
-        const localRoutines = localStorage.getItem(STORAGE_KEY_ROUTINES)
-        if (localRoutines) {
-          try {
-            const parsed = JSON.parse(localRoutines) as Routine[]
-            setRoutines(Array.isArray(parsed) ? parsed.filter((r) => !r.id?.startsWith?.('sample-')) : [])
-          } catch {
-            setRoutines([])
-          }
-        } else {
-          setRoutines([])
-        }
-        const localLogs = localStorage.getItem(STORAGE_KEY_LOGS)
-        setLogs(localLogs ? JSON.parse(localLogs) : [])
+        setRoutines([])
+        setLogs([])
       } finally {
         setIsLoaded(true)
       }
@@ -124,7 +75,6 @@ export function DashboardRoutineStrip({
     }
   }, [todayStr])
 
-  // O anki zaman dilimine ait aktif rutinler (başlangıç tarihi bugüne kadar olanlar)
   const activeTodayRoutines = routines.filter((r) => r.is_active && getRoutineStartDate(r) <= todayStr)
   const currentBlockRoutines = activeTodayRoutines.filter((r) => r.time_block === currentBlock)
   const displayRoutines = currentBlockRoutines.length > 0 ? currentBlockRoutines : activeTodayRoutines.slice(0, 4)
@@ -151,68 +101,46 @@ export function DashboardRoutineStrip({
     const supabase = createClient()
     try {
       const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
 
       if (existingLog) {
         if (existingLog.status === 'frozen') {
-          // Dondurulmuşsa tamamlandıya çevir
-          if (user && isUUID(existingLog.id)) {
-            const updated = requireMutationData(
-              await supabase
-                .from('routine_logs')
-                .update({ status: 'completed', completed_at: new Date().toISOString() })
-                .eq('id', existingLog.id)
-                .select('*')
-                .single(),
-              'Rutin durumu güncellenemedi.'
-            )
-            const updatedLogs = logs.map((l) => (l.id === existingLog.id ? (updated as RoutineLog) : l))
-            setLogs(updatedLogs)
-            localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs))
-            return
-          } else {
-            const updatedLogs = logs.map((l) => (l.id === existingLog.id ? { ...l, status: 'completed' as const, completed_at: new Date().toISOString() } : l))
-            setLogs(updatedLogs)
-            localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs))
-            return
-          }
+          const updated = requireMutationData(
+            await supabase
+              .from('routine_logs')
+              .update({ status: 'completed', completed_at: new Date().toISOString() })
+              .eq('id', existingLog.id)
+              .select('*')
+              .single(),
+            'Rutin durumu güncellenemedi.'
+          )
+          setLogs((prev) => prev.map((l) => (l.id === existingLog.id ? (updated as RoutineLog) : l)))
+          return
         }
 
-        if (user && isUUID(existingLog.id)) {
-          requireMutationData(
-            await supabase.from('routine_logs').delete().eq('id', existingLog.id).select('id').single(),
-            'Rutin kaydının silindiği doğrulanamadı.'
-          )
-        }
-        const updatedLogs = logs.filter((l) => l.id !== existingLog.id)
-        setLogs(updatedLogs)
-        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs))
+        requireMutationData(
+          await supabase.from('routine_logs').delete().eq('id', existingLog.id).select('id').single(),
+          'Rutin kaydının silindiği doğrulanamadı.'
+        )
+        setLogs((prev) => prev.filter((l) => l.id !== existingLog.id))
         return
       }
 
-      const newLog: RoutineLog = {
-        id: crypto.randomUUID(),
-        user_id: user?.id || 'local',
+      const newLog = {
+        user_id: user.id,
         routine_id: routineId,
         log_date: todayStr,
-        status: 'completed',
+        status: 'completed' as const,
         note: null,
         duration_minutes: 0,
         completed_at: new Date().toISOString(),
       }
 
-      if (user) {
-        const saved = requireMutationData(
-          await supabase.from('routine_logs').insert([newLog]).select('*').single(),
-          'Rutin tamamlaması backend tarafından doğrulanamadı.'
-        )
-        const updatedLogs = [saved as RoutineLog, ...logs]
-        setLogs(updatedLogs)
-        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs))
-      } else {
-        const updatedLogs = [newLog, ...logs]
-        setLogs(updatedLogs)
-        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs))
-      }
+      const saved = requireMutationData(
+        await supabase.from('routine_logs').insert([newLog]).select('*').single(),
+        'Rutin tamamlaması backend tarafından doğrulanamadı.'
+      )
+      setLogs((prev) => [saved as RoutineLog, ...prev])
     } catch (err: any) {
       toast.error(err.message || 'Rutin durumu güncellenemedi.')
     }
@@ -228,7 +156,7 @@ export function DashboardRoutineStrip({
         {/* Sol Taraf: Aktif Zaman Bloğu ve İlerleme */}
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/60 text-xs font-semibold">
-            <span>{blockMeta.icon}</span>
+            <DynamicIcon name={blockMeta.icon} className="h-3.5 w-3.5 text-primary" />
             <span className="text-foreground">{blockMeta.label.split(' ')[0]}</span>
             <span className="text-[10px] text-muted-foreground font-normal">
               ({completedCount}/{totalCount})
@@ -238,7 +166,7 @@ export function DashboardRoutineStrip({
           {isFrozenDay ? (
             <div className="flex items-center gap-1.5 text-xs text-sky-400 font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_#38bdf8]" />
-              <span>🧊 Mola Günü</span>
+              <span>Mola Günü</span>
             </div>
           ) : (
             <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -283,7 +211,7 @@ export function DashboardRoutineStrip({
                 >
                   {isFrozen ? '🧊' : isDone ? <Check className="h-3 w-3 stroke-[3]" /> : null}
                 </span>
-                <span>{routine.icon}</span>
+                <DynamicIcon name={routine.icon} className="h-3.5 w-3.5 shrink-0" />
                 <span className={`truncate max-w-[120px] ${isDone ? 'line-through opacity-70' : ''}`}>
                   {routine.title}
                 </span>
@@ -292,7 +220,7 @@ export function DashboardRoutineStrip({
           })}
         </div>
 
-        {/* Sağ Taraf: Gün Sonu Check-in & Gökyüzü Modülü Linki */}
+        {/* Sağ Taraf: Gün Sonu Check-in & Rutinler Linki */}
         <div className="flex items-center justify-end gap-3 shrink-0 pl-1">
           {onOpenEveningCheckin && (
             <button
@@ -309,7 +237,7 @@ export function DashboardRoutineStrip({
             className="flex items-center gap-1 text-xs font-semibold text-primary hover:text-primary/80 transition-colors"
           >
             <Orbit className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Gökyüzü & Takvim</span>
+            <span className="hidden sm:inline">Rutinler & Takvim</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </Link>
         </div>

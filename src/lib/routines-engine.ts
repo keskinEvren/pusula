@@ -805,3 +805,107 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     updated_at: new Date().toISOString(),
   },
 ]
+
+// ---------------------------------------------------------------------------
+// 30 Günlük Tutarlılık Özeti
+// ---------------------------------------------------------------------------
+
+export interface RoutineConsistencyItem {
+  routineId: string
+  title: string
+  icon: string
+  completedDays: number
+  eligibleDays: number
+  consistencyRate: number
+  currentStreak: number
+  longestStreak: number
+}
+
+export interface RoutineConsistencySummary {
+  items: RoutineConsistencyItem[]
+  overallRate: number
+  bestStreak: number
+}
+
+/**
+ * Aktif rutinler için son `windowDays` (varsayılan 30) gündeki tutarlılık oranını hesaplar.
+ * Rutinin başlangıç tarihinden önceki günler ve dondurulan (frozen) günler paydaya dahil edilmez.
+ */
+export function calculateRoutineConsistency(
+  routines: Routine[],
+  logs: RoutineLog[],
+  referenceDate?: string | Date,
+  windowDays = 30
+): RoutineConsistencySummary {
+  const refDate =
+    typeof referenceDate === 'string'
+      ? parseYmdToDate(referenceDate)
+      : referenceDate || new Date()
+  const todayStr = formatDateToYmd(refDate)
+  const safeWindow = Math.max(1, Math.floor(windowDays))
+
+  const activeRoutines = (routines || []).filter(
+    (r) => r.is_active && getRoutineStartDate(r) <= todayStr
+  )
+
+  if (activeRoutines.length === 0) {
+    return { items: [], overallRate: 0, bestStreak: 0 }
+  }
+
+  const windowDates: string[] = []
+  for (let i = 0; i < safeWindow; i++) {
+    windowDates.push(formatDateToYmd(addDays(refDate, -i)))
+  }
+
+  const logLookup = new Map<string, RoutineLogStatus>()
+  for (const log of logs || []) {
+    logLookup.set(`${log.routine_id}::${log.log_date}`, log.status)
+  }
+
+  const items: RoutineConsistencyItem[] = activeRoutines.map((routine) => {
+    const startDate = getRoutineStartDate(routine)
+    let eligibleDays = 0
+    let completedDays = 0
+
+    for (const ymd of windowDates) {
+      if (ymd < startDate) continue
+      const status = logLookup.get(`${routine.id}::${ymd}`)
+      if (status === 'frozen') continue
+
+      eligibleDays++
+      if (status === 'completed' || status === 'micro_dose' || status === 'kintsugi_repaired') {
+        completedDays++
+      }
+    }
+
+    const consistencyRate =
+      eligibleDays > 0 ? Math.round((completedDays / eligibleDays) * 100) : 0
+    const streak = calculateStreak(routine.id, logs, todayStr)
+
+    return {
+      routineId: routine.id,
+      title: routine.title,
+      icon: routine.icon || 'sparkles',
+      completedDays,
+      eligibleDays,
+      consistencyRate,
+      currentStreak: streak.currentStreak,
+      longestStreak: streak.longestStreak,
+    }
+  })
+
+  items.sort((a, b) => {
+    if (b.consistencyRate !== a.consistencyRate) return b.consistencyRate - a.consistencyRate
+    return b.currentStreak - a.currentStreak
+  })
+
+  const overallRate = Math.round(
+    items.reduce((acc, item) => acc + item.consistencyRate, 0) / items.length
+  )
+  const bestStreak = items.reduce(
+    (max, item) => Math.max(max, item.currentStreak, item.longestStreak),
+    0
+  )
+
+  return { items, overallRate, bestStreak }
+}

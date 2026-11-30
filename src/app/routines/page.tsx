@@ -1,8 +1,7 @@
 'use client'
 
-import { useState, useEffect, Suspense, useRef } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
-import Link from 'next/link'
 import {
   Orbit,
   Plus,
@@ -11,22 +10,14 @@ import {
   Battery,
   BatteryCharging,
   Calendar as CalendarIcon,
-  CheckCircle2,
-  Circle,
-  Clock,
   Edit2,
   Trash2,
-  Play,
-  Pause,
   RotateCcw,
-  Compass,
   AlertTriangle,
   FileText,
   ChevronLeft,
   ChevronRight,
-  SunMedium,
   Check,
-  X,
   Target,
   Snowflake,
 } from 'lucide-react'
@@ -41,8 +32,8 @@ import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DynamicIcon, IconPicker } from '@/components/ui/icon-picker'
 import { PageHeader } from '@/components/layout/page-header'
+import { RoutineConsistencyCard } from '@/components/routines/routine-consistency-card'
 import { useToast } from '@/lib/toast-context'
-import { isUUID } from '@/lib/utils'
 import type { Routine, RoutineLog } from '@/types/database'
 import {
   TimeBlock,
@@ -51,19 +42,20 @@ import {
   filterRoutinesByTimeBlock,
   calculateStreak,
   calculateDailyCompletion,
+  calculateRoutineConsistency,
   generateWeeklyDaySummaries,
   generateMonthCalendar,
-  generateConstellationGraph,
   formatDateToYmd,
   parseYmdToDate,
-  addDays,
-  DailyCompletionStatus,
   DAILY_COMPLETION_META,
   getRoutineStartDate,
 } from '@/lib/routines-engine'
 
-const STORAGE_KEY_ROUTINES = 'pusula_local_routines'
-const STORAGE_KEY_LOGS = 'pusula_local_routine_logs'
+function notifyRoutinesChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('pusula:routines-changed'))
+  }
+}
 
 function RoutinesPageContent() {
   const { toast } = useToast()
@@ -75,27 +67,21 @@ function RoutinesPageContent() {
   const [routineLogs, setRoutineLogs] = useState<RoutineLog[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
-  // Düşük Pil Modu (Minimum Etkili Doz Toggle)
+  // Düşük Enerji Modu (Minimum Etkili Doz Toggle)
   const [isLowBattery, setIsLowBattery] = useState(false)
 
-  // Aylık takvim navigasyonu (Yıl ve Ay)
+  // Aylık takvim navigasyonu
   const [calendarMonthDate, setCalendarMonthDate] = useState(new Date())
 
-  // Mobil takımyıldızı / takvim aç/kapa
-  const [showConstellationOnMobile, setShowConstellationOnMobile] = useState(false)
+  // Mobil takvim & tutarlılık aç/kapa
+  const [showInsightsOnMobile, setShowInsightsOnMobile] = useState(false)
 
   // Modal Durumları
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editingRoutine, setEditingRoutine] = useState<Routine | null>(null)
   const [routineToDelete, setRoutineToDelete] = useState<{ id: string; title: string } | null>(null)
 
-  // Zen / Odak Sayacı Modalı
-  const [isTimerOpen, setIsTimerOpen] = useState(false)
-  const [activeTimerRoutine, setActiveTimerRoutine] = useState<Routine | null>(null)
-  const [timerSecondsLeft, setTimerSecondsLeft] = useState(25 * 60)
-  const [isTimerRunning, setIsTimerRunning] = useState(false)
-
-  // Not Ekleme Popover / Modalı
+  // Not Ekleme Modalı
   const [noteRoutine, setNoteRoutine] = useState<Routine | null>(null)
   const [noteInput, setNoteInput] = useState('')
 
@@ -107,131 +93,30 @@ function RoutinesPageContent() {
     frequency: 'daily',
     target_duration_minutes: 15,
     minimum_effective_dose: '',
-    identity_persona: '',
     start_date: formatDateToYmd(new Date()),
   })
 
-  // Timer Interval Ref
-  const timerIntervalRef = useRef<NodeJS.Timeout | null>(null)
-
-  // 1. Veri Yükleme (Supabase + Otomatik Yerel-Bulut Senkronizasyonu)
   useEffect(() => {
     loadData()
   }, [])
 
   async function loadData() {
     setIsLoading(true)
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
     try {
-      // Rutinleri çek
-      const { data: dbRoutines, error: rError } = await supabase
-        .from('routines')
-        .select('*')
-        .order('order_index', { ascending: true })
+      const supabase = createClient()
+      const [{ data: dbRoutines, error: rError }, { data: dbLogs, error: lError }] = await Promise.all([
+        supabase.from('routines').select('*').order('order_index', { ascending: true }),
+        supabase.from('routine_logs').select('*'),
+      ])
 
-      if (!rError && dbRoutines && dbRoutines.length > 0) {
-        // DB'de doğrulanmış rutinler var — doğrudan kullan
-        const validData = dbRoutines.filter((r: any) => !r.id?.startsWith?.('sample-'))
-        setRoutines(validData as Routine[])
-        localStorage.setItem(STORAGE_KEY_ROUTINES, JSON.stringify(validData))
-      } else if (!rError && user) {
-        // DB henüz boş. Eğer kullanıcının daha önceden yerelde eklediği gerçek (sample olmayan) rutinler varsa aktar
-        const localRoutinesStr = localStorage.getItem(STORAGE_KEY_ROUTINES)
-        let realLocalRoutines: Routine[] = []
-        if (localRoutinesStr) {
-          try {
-            const parsed = JSON.parse(localRoutinesStr) as Routine[]
-            if (Array.isArray(parsed)) {
-              realLocalRoutines = parsed.filter((r) => !r.id?.startsWith?.('sample-'))
-            }
-          } catch {}
-        }
+      if (rError) throw rError
+      if (lError) throw lError
 
-        if (realLocalRoutines.length > 0) {
-          // Gerçek yerel rutinleri user.id ile Supabase'e aktar
-          const seedPayload = realLocalRoutines.map((item, idx) => ({
-            user_id: user.id,
-            title: item.title,
-            icon: item.icon || 'sparkles',
-            time_block: item.time_block || 'morning',
-            frequency: item.frequency || 'daily',
-            target_days: Array.isArray(item.target_days) ? item.target_days : [1, 2, 3, 4, 5, 6, 7],
-            target_duration_minutes: Number(item.target_duration_minutes) || 15,
-            minimum_effective_dose: item.minimum_effective_dose || null,
-            identity_persona: item.identity_persona || null,
-            is_active: item.is_active ?? true,
-            order_index: idx,
-          }))
-
-          try {
-            const { data: seededData, error: seedErr } = await supabase
-              .from('routines')
-              .insert(seedPayload)
-              .select()
-
-            if (!seedErr && seededData && seededData.length > 0) {
-              setRoutines(seededData as Routine[])
-              localStorage.setItem(STORAGE_KEY_ROUTINES, JSON.stringify(seededData))
-            } else {
-              if (seedErr) toast.error(seedErr.message || 'Yerel rutinler buluta aktarılamadı.')
-              setRoutines(realLocalRoutines)
-            }
-          } catch {
-            setRoutines(realLocalRoutines)
-          }
-        } else {
-          // Sıfır kullanıcı: Hiç rutin yok, temiz başla
-          setRoutines([])
-          localStorage.setItem(STORAGE_KEY_ROUTINES, JSON.stringify([]))
-        }
-      } else {
-        // Giriş yapılmamış veya DB hatası — localStorage fallback
-        const localRoutinesStr = localStorage.getItem(STORAGE_KEY_ROUTINES)
-        if (localRoutinesStr) {
-          try {
-            const parsed = JSON.parse(localRoutinesStr)
-            const cleaned = Array.isArray(parsed) ? parsed.filter((r: any) => !r.id?.startsWith?.('sample-')) : []
-            setRoutines(cleaned)
-          } catch {
-            setRoutines([])
-          }
-        } else {
-          setRoutines([])
-        }
-      }
-
-      // Logları çek
-      const { data: dbLogs } = await supabase.from('routine_logs').select('*')
-      if (dbLogs && dbLogs.length > 0) {
-        setRoutineLogs(dbLogs as RoutineLog[])
-        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(dbLogs))
-      } else {
-        const localLogsStr = localStorage.getItem(STORAGE_KEY_LOGS)
-        if (localLogsStr) {
-          try {
-            setRoutineLogs(JSON.parse(localLogsStr))
-          } catch {
-            setRoutineLogs([])
-          }
-        }
-      }
-    } catch (err) {
+      setRoutines((dbRoutines || []) as Routine[])
+      setRoutineLogs((dbLogs || []) as RoutineLog[])
+    } catch (err: any) {
       console.error('Routines load error:', err)
-      const localRoutinesStr = localStorage.getItem(STORAGE_KEY_ROUTINES)
-      if (localRoutinesStr) {
-        try {
-          const parsed = JSON.parse(localRoutinesStr)
-          setRoutines(Array.isArray(parsed) ? parsed.filter((r: any) => !r.id?.startsWith?.('sample-')) : [])
-        } catch {
-          setRoutines([])
-        }
-      } else {
-        setRoutines([])
-      }
-      const localLogsStr = localStorage.getItem(STORAGE_KEY_LOGS)
-      if (localLogsStr) setRoutineLogs(JSON.parse(localLogsStr))
+      toast.error(err?.message || 'Rutinler yüklenemedi.')
     } finally {
       setIsLoading(false)
     }
@@ -244,44 +129,8 @@ function RoutinesPageContent() {
     }
   }, [searchParams])
 
-  // Timer Tick Mantığı
-  useEffect(() => {
-    if (isTimerRunning) {
-      timerIntervalRef.current = setInterval(() => {
-        setTimerSecondsLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timerIntervalRef.current!)
-            setIsTimerRunning(false)
-            // Otomatik tamamla
-            if (activeTimerRoutine) {
-              handleToggleRoutine(activeTimerRoutine.id)
-            }
-            return 0
-          }
-          return prev - 1
-        })
-      }, 1000)
-    } else {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current)
-    }
-    return () => {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current)
-    }
-  }, [isTimerRunning, activeTimerRoutine])
-
-  // LocalStorage senkronizasyonu
-  function saveRoutinesToLocal(updated: Routine[]) {
-    setRoutines(updated)
-    localStorage.setItem(STORAGE_KEY_ROUTINES, JSON.stringify(updated))
-  }
-
-  function saveLogsToLocal(updated: RoutineLog[]) {
-    setRoutineLogs(updated)
-    localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updated))
-  }
-
   // -------------------------------------------------------------------------
-  // Rutin Tamamlama / Geri Alma (Optimistic Toggle)
+  // Rutin Tamamlama / Geri Alma
   // -------------------------------------------------------------------------
   async function handleToggleRoutine(routineId: string, customStatus?: 'completed' | 'micro_dose' | 'frozen') {
     const statusToSet = customStatus || (isLowBattery ? 'micro_dose' : 'completed')
@@ -289,47 +138,40 @@ function RoutinesPageContent() {
       (l) => l.routine_id === routineId && l.log_date === selectedDate
     )
 
-    const supabase = createClient()
     try {
+      const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
+
       if (existingLog) {
         if (existingLog.status === statusToSet) {
-          if (user && isUUID(existingLog.id)) {
-            requireMutationData(
-              await supabase.from('routine_logs').delete().eq('id', existingLog.id).select('id').single(),
-              'Rutin kaydının silindiği doğrulanamadı.'
-            )
-          }
-          saveLogsToLocal(routineLogs.filter((l) => l.id !== existingLog.id))
+          requireMutationData(
+            await supabase.from('routine_logs').delete().eq('id', existingLog.id).select('id').single(),
+            'Rutin kaydının silindiği doğrulanamadı.'
+          )
+          setRoutineLogs((prev) => prev.filter((l) => l.id !== existingLog.id))
+          notifyRoutinesChanged()
           return
-        } else {
-          if (user && isUUID(existingLog.id)) {
-            const updated = requireMutationData(
-              await supabase
-                .from('routine_logs')
-                .update({ status: statusToSet, completed_at: new Date().toISOString() })
-                .eq('id', existingLog.id)
-                .select('*')
-                .single(),
-              'Rutin durumu güncellenemedi.'
-            )
-            saveLogsToLocal(routineLogs.map((l) => (l.id === existingLog.id ? (updated as RoutineLog) : l)))
-            return
-          } else {
-            const updated: RoutineLog = {
-              ...existingLog,
-              status: statusToSet,
-              completed_at: new Date().toISOString(),
-            }
-            saveLogsToLocal(routineLogs.map((l) => (l.id === existingLog.id ? updated : l)))
-            return
-          }
         }
+
+        const updated = requireMutationData(
+          await supabase
+            .from('routine_logs')
+            .update({ status: statusToSet, completed_at: new Date().toISOString() })
+            .eq('id', existingLog.id)
+            .select('*')
+            .single(),
+          'Rutin durumu güncellenemedi.'
+        )
+        setRoutineLogs((prev) =>
+          prev.map((l) => (l.id === existingLog.id ? (updated as RoutineLog) : l))
+        )
+        notifyRoutinesChanged()
+        return
       }
 
-      const newLog: RoutineLog = {
-        id: crypto.randomUUID(),
-        user_id: user?.id || 'local',
+      const newLog = {
+        user_id: user.id,
         routine_id: routineId,
         log_date: selectedDate,
         status: statusToSet,
@@ -338,15 +180,12 @@ function RoutinesPageContent() {
         completed_at: new Date().toISOString(),
       }
 
-      if (user) {
-        const saved = requireMutationData(
-          await supabase.from('routine_logs').insert([newLog]).select('*').single(),
-          'Rutin tamamlaması backend tarafından doğrulanamadı.'
-        )
-        saveLogsToLocal([saved, ...routineLogs])
-      } else {
-        saveLogsToLocal([newLog, ...routineLogs])
-      }
+      const saved = requireMutationData(
+        await supabase.from('routine_logs').insert([newLog]).select('*').single(),
+        'Rutin tamamlaması backend tarafından doğrulanamadı.'
+      )
+      setRoutineLogs((prev) => [saved as RoutineLog, ...prev])
+      notifyRoutinesChanged()
     } catch (err: any) {
       toast.error(err.message || 'Rutin durumu güncellenemedi.')
     }
@@ -361,38 +200,34 @@ function RoutinesPageContent() {
       (l) => l.routine_id === noteRoutine.id && l.log_date === selectedDate
     )
 
-    const supabase = createClient()
     try {
+      const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
+
       if (log) {
-        if (user && isUUID(log.id)) {
-          requireMutationData(
-            await supabase.from('routine_logs').update({ note: noteInput }).eq('id', log.id).select('id').single(),
-            'Rutin notu backend tarafından doğrulanamadı.'
-          )
-        }
-        saveLogsToLocal(routineLogs.map((l) => l.id === log.id ? { ...l, note: noteInput } : l))
+        requireMutationData(
+          await supabase.from('routine_logs').update({ note: noteInput }).eq('id', log.id).select('id').single(),
+          'Rutin notu backend tarafından doğrulanamadı.'
+        )
+        setRoutineLogs((prev) => prev.map((l) => (l.id === log.id ? { ...l, note: noteInput } : l)))
       } else {
-      const newLog: RoutineLog = {
-        id: crypto.randomUUID(),
-        user_id: user?.id || 'local',
-        routine_id: noteRoutine.id,
-        log_date: selectedDate,
-        status: isLowBattery ? 'micro_dose' : 'completed',
-        note: noteInput,
-        duration_minutes: 0,
-        completed_at: new Date().toISOString(),
-      }
-        if (user) {
-          const saved = requireMutationData(
-            await supabase.from('routine_logs').insert([newLog]).select('*').single(),
-            'Rutin notu backend tarafından doğrulanamadı.'
-          )
-          saveLogsToLocal([saved, ...routineLogs])
-        } else {
-          saveLogsToLocal([newLog, ...routineLogs])
+        const newLog = {
+          user_id: user.id,
+          routine_id: noteRoutine.id,
+          log_date: selectedDate,
+          status: isLowBattery ? ('micro_dose' as const) : ('completed' as const),
+          note: noteInput,
+          duration_minutes: 0,
+          completed_at: new Date().toISOString(),
         }
+        const saved = requireMutationData(
+          await supabase.from('routine_logs').insert([newLog]).select('*').single(),
+          'Rutin notu backend tarafından doğrulanamadı.'
+        )
+        setRoutineLogs((prev) => [saved as RoutineLog, ...prev])
       }
+      notifyRoutinesChanged()
       setNoteRoutine(null)
       setNoteInput('')
     } catch (err: any) {
@@ -412,7 +247,6 @@ function RoutinesPageContent() {
       frequency: 'daily',
       target_duration_minutes: 15,
       minimum_effective_dose: '',
-      identity_persona: '',
       start_date: selectedDate || formatDateToYmd(new Date()),
     })
     setIsFormOpen(true)
@@ -427,7 +261,6 @@ function RoutinesPageContent() {
       frequency: r.frequency,
       target_duration_minutes: r.target_duration_minutes || 15,
       minimum_effective_dose: r.minimum_effective_dose || '',
-      identity_persona: r.identity_persona || '',
       start_date: getRoutineStartDate(r),
     })
     setIsFormOpen(true)
@@ -437,60 +270,32 @@ function RoutinesPageContent() {
     e.preventDefault()
     if (!formData.title.trim()) return
 
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        toast.error('Buluta kaydedilemedi: Oturum açık değil!')
+        return
+      }
 
-    const startDateIso = formData.start_date
-      ? new Date(formData.start_date + 'T00:00:00Z').toISOString()
-      : (editingRoutine?.created_at || new Date().toISOString())
+      const startDateIso = formData.start_date
+        ? new Date(formData.start_date + 'T00:00:00Z').toISOString()
+        : (editingRoutine?.created_at || new Date().toISOString())
 
-    if (!user) {
-      toast.error('Buluta kaydedilemedi: Oturum açık değil! Lütfen önce giriş yapın.')
-      // Çevrimdışı/oturumsuz yerel fallback
-      const localId = editingRoutine ? editingRoutine.id : `local-${Date.now()}`
-      const localItem: Routine = {
-        id: localId,
-        user_id: 'local',
+      const routinePayload = {
+        user_id: user.id,
         title: formData.title.trim(),
         icon: formData.icon || 'sparkles',
         time_block: formData.time_block,
         frequency: formData.frequency as any,
-        target_days: [1, 2, 3, 4, 5, 6, 7],
+        target_days: editingRoutine?.target_days || [1, 2, 3, 4, 5, 6, 7],
         target_duration_minutes: Number(formData.target_duration_minutes) || 15,
-        minimum_effective_dose: formData.minimum_effective_dose || null,
-        identity_persona: formData.identity_persona || null,
-        is_active: true,
-        order_index: routines.length,
-        created_at: startDateIso,
+        minimum_effective_dose: formData.minimum_effective_dose.trim() || null,
+        is_active: editingRoutine?.is_active ?? true,
         updated_at: new Date().toISOString(),
       }
-      const updatedList = editingRoutine
-        ? routines.map((r) => (r.id === editingRoutine.id ? localItem : r))
-        : [...routines, localItem]
-      saveRoutinesToLocal(updatedList)
-      setIsFormOpen(false)
-      setEditingRoutine(null)
-      return
-    }
 
-    // Kullanıcı oturumu açık — Supabase için temiz payload
-    const routinePayload = {
-      user_id: user.id,
-      title: formData.title.trim(),
-      icon: formData.icon || 'sparkles',
-      time_block: formData.time_block,
-      frequency: formData.frequency as any,
-      target_days: editingRoutine?.target_days || [1, 2, 3, 4, 5, 6, 7],
-      target_duration_minutes: Number(formData.target_duration_minutes) || 15,
-      minimum_effective_dose: formData.minimum_effective_dose || null,
-      identity_persona: formData.identity_persona || null,
-      is_active: editingRoutine?.is_active ?? true,
-      updated_at: new Date().toISOString(),
-    }
-
-    try {
-      if (editingRoutine && isUUID(editingRoutine.id)) {
-        // Mevcut UUID'li rutini güncelle
+      if (editingRoutine) {
         const { data: updData, error: updErr } = await supabase
           .from('routines')
           .update({
@@ -503,44 +308,31 @@ function RoutinesPageContent() {
 
         if (updErr) throw updErr
         if (!updData) throw new Error('Rutin güncellemesi backend tarafından doğrulanamadı.')
-        const updatedList = routines.map((r) => (r.id === editingRoutine.id ? updData as Routine : r))
-        saveRoutinesToLocal(updatedList)
-        toast.success('Rutin başarıyla güncellendi ve buluta kaydedildi!')
-        setIsFormOpen(false)
-        setEditingRoutine(null)
-        return
+        setRoutines((prev) => prev.map((r) => (r.id === editingRoutine.id ? (updData as Routine) : r)))
+        toast.success('Rutin güncellendi!')
+      } else {
+        const { data: insData, error: insErr } = await supabase
+          .from('routines')
+          .insert([{
+            ...routinePayload,
+            order_index: routines.length,
+            created_at: startDateIso,
+          }])
+          .select('*')
+          .single()
+
+        if (insErr) throw insErr
+        if (!insData) throw new Error('Rutin eklemesi backend tarafından doğrulanamadı.')
+        setRoutines((prev) => [...prev, insData as Routine])
+        toast.success('Yeni rutin eklendi!')
       }
 
-      // Yeni rutin ekle veya sample-id'den kalıcı UUID ile veritabanına kaydet
-      const { data: insData, error: insErr } = await supabase
-        .from('routines')
-        .insert([{
-          ...routinePayload,
-          order_index: editingRoutine?.order_index ?? routines.length,
-          created_at: startDateIso,
-        }])
-        .select('*')
-        .single()
-
-      if (insErr) {
-        console.error('Supabase save routine error:', insErr)
-        toast.error(`Buluta kaydedilemedi: ${insErr.message}`)
-        return
-      }
-
-      if (insData) {
-        const savedRoutine = insData as Routine
-        const updatedList = editingRoutine
-          ? routines.map((r) => (r.id === editingRoutine.id ? savedRoutine : r))
-          : [...routines, savedRoutine]
-        saveRoutinesToLocal(updatedList)
-        toast.success(editingRoutine ? 'Rutin başarıyla güncellendi ve buluta kaydedildi!' : 'Yeni rutin başarıyla eklendi ve buluta kaydedildi!')
-        setIsFormOpen(false)
-        setEditingRoutine(null)
-      }
+      notifyRoutinesChanged()
+      setIsFormOpen(false)
+      setEditingRoutine(null)
     } catch (err: any) {
-      console.error('Save routine catch error:', err)
-      toast.error(`Bağlantı hatası: ${err?.message || 'Bilinmeyen hata'}`)
+      console.error('Save routine error:', err)
+      toast.error(err?.message || 'Rutin kaydedilemedi.')
     }
   }
 
@@ -548,44 +340,20 @@ function RoutinesPageContent() {
     if (!routineToDelete) return
     const routineId = routineToDelete.id
 
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    try {
+      const supabase = createClient()
+      const result = await supabase.from('routines').delete().eq('id', routineId).select('id').single()
+      requireMutationData(result, 'Rutin silme işlemi backend tarafından doğrulanamadı.')
 
-    if (isUUID(routineId) && user) {
-      try {
-        const { data, error } = await supabase.from('routines').delete().eq('id', routineId).select('id').single()
-        if (error) {
-          console.error('Delete routine error:', error)
-          toast.error(`Sunucudan silinemedi: ${error.message}`)
-          return
-        }
-        if (!data) {
-          toast.error('Rutin silme işlemi backend tarafından doğrulanamadı.')
-          return
-        }
-      } catch (err) {
-        console.error('Delete routine error:', err)
-        toast.error('Sunucu bağlantı hatası. Rutin yerel olarak kaldırıldı.')
-        return
-      }
+      setRoutines((prev) => prev.filter((r) => r.id !== routineId))
+      setRoutineLogs((prev) => prev.filter((l) => l.routine_id !== routineId))
+      notifyRoutinesChanged()
+      toast.success('Rutin silindi.')
+      setRoutineToDelete(null)
+    } catch (err: any) {
+      console.error('Delete routine error:', err)
+      toast.error(err?.message || 'Rutin silinemedi.')
     }
-
-    const updated = routines.filter((r) => r.id !== routineId)
-    saveRoutinesToLocal(updated)
-    toast.success('Rutin silindi.')
-    setRoutineToDelete(null)
-  }
-
-
-
-  // -------------------------------------------------------------------------
-  // Timer Başlatma
-  // -------------------------------------------------------------------------
-  function handleStartTimer(routine: Routine) {
-    setActiveTimerRoutine(routine)
-    setTimerSecondsLeft((routine.target_duration_minutes || 25) * 60)
-    setIsTimerRunning(true)
-    setIsTimerOpen(true)
   }
 
   // -------------------------------------------------------------------------
@@ -593,9 +361,8 @@ function RoutinesPageContent() {
   // -------------------------------------------------------------------------
   const dailyCompletion = calculateDailyCompletion(routines, routineLogs, selectedDate)
   const weeklyDays = generateWeeklyDaySummaries(selectedDate, routines, routineLogs)
-  const constellationGraph = generateConstellationGraph(routines, routineLogs, selectedDate)
+  const consistencySummary = calculateRoutineConsistency(routines, routineLogs, todayStr, 30)
 
-  // Aylık takvim
   const calYear = calendarMonthDate.getFullYear()
   const calMonth = calendarMonthDate.getMonth()
   const monthCalendarDays = generateMonthCalendar(calYear, calMonth, routines, routineLogs)
@@ -629,10 +396,9 @@ function RoutinesPageContent() {
       {/* 1. Üst Başlık & Kontroller */}
       <PageHeader
         title="Rutinler & Alışkanlıklar"
-        description="Günlük alışkanlıklarınızı takip edin, tutarlılık zincirini koruyun ve aylık ritminizi inceleyin."
+        description="Günlük alışkanlıklarınızı takip edin, aylık ritminizi ve 30 günlük tutarlılığınızı izleyin."
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Düşük Pil Modu Anahtarı */}
             <button
               type="button"
               onClick={() => setIsLowBattery(!isLowBattery)}
@@ -653,7 +419,6 @@ function RoutinesPageContent() {
               <span>{isLowBattery ? 'Düşük Enerji Modu Aktif' : 'Düşük Enerji Modu'}</span>
             </button>
 
-            {/* Yeni Rutin Ekle Butonu */}
             <Button onClick={handleOpenCreateModal} className="gap-2 min-h-[36px]">
               <Plus className="h-4 w-4" />
               <span>Yeni Rutin</span>
@@ -662,7 +427,7 @@ function RoutinesPageContent() {
         }
       />
 
-      {/* 2. Haftalık Gün Şeridi (Weekly Day Strip) */}
+      {/* 2. Haftalık Gün Şeridi */}
       <Card className="border-border/60 bg-card/40 backdrop-blur-sm">
         <CardContent className="p-3">
           <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 sm:pb-0">
@@ -733,9 +498,9 @@ function RoutinesPageContent() {
         </CardContent>
       </Card>
 
-      {/* 3. İki Sütunlu Ana Gövde (Sol: Komuta Masası | Sağ: Takımyıldızı & Takvim) */}
+      {/* 3. İki Sütunlu Ana Gövde */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* SOL SÜTUN: GÜNÜN KOMUTA MASASI (lg:col-span-7) */}
+        {/* SOL SÜTUN: GÜNLÜK RUTİN LİSTESİ */}
         <div className="lg:col-span-7 space-y-6">
           {/* Canlı Günlük İlerleme Özeti */}
           {(() => {
@@ -758,9 +523,9 @@ function RoutinesPageContent() {
                   }`}
                   style={{ width: dailyCompletion.isFrozenDay ? '100%' : `${dailyCompletion.percent}%` }}
                 />
-                <CardContent className="p-4 relative z-10 flex items-center justify-between">
+                <CardContent className="p-4 relative z-10 flex items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {parseYmdToDate(selectedDate).toLocaleDateString('tr-TR', {
                           weekday: 'long',
@@ -797,9 +562,7 @@ function RoutinesPageContent() {
                     </div>
                     {dailyCompletion.isFrozenDay ? (
                       <div className="text-xl font-bold mt-0.5 flex items-baseline gap-2">
-                        <span className="text-sky-400">
-                          Mola Günü
-                        </span>
+                        <span className="text-sky-400">Mola Günü</span>
                         <span className="text-xs font-normal text-muted-foreground">
                           ({dailyCompletion.frozenCount} Rutin Donduruldu)
                         </span>
@@ -821,19 +584,19 @@ function RoutinesPageContent() {
                     )}
                   </div>
 
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground justify-end">
                       <Flame className="h-4 w-4 text-amber-500" />
-                      <span className="font-semibold text-foreground">
-                        {constellationGraph.formationName.split(' ')[0]}
+                      <span className="font-semibold text-foreground font-mono">
+                        30g: %{consistencySummary.overallRate}
                       </span>
                     </div>
                     <span className="text-[11px] text-muted-foreground">
                       {dailyCompletion.isFrozenDay
-                        ? 'Tüm rutinler donduruldu (seri korundu)'
-                        : dailyCompletion.percent === 100
-                        ? 'Tüm rutinler tamamlandı'
-                        : `${dailyCompletion.totalActive - dailyCompletion.completedCount} adım kaldı`}
+                        ? 'Seri korundu'
+                        : consistencySummary.bestStreak > 0
+                        ? `En iyi seri: ${consistencySummary.bestStreak} gün`
+                        : `${Math.max(0, dailyCompletion.totalActive - dailyCompletion.completedCount)} adım kaldı`}
                     </span>
                   </div>
                 </CardContent>
@@ -872,7 +635,7 @@ function RoutinesPageContent() {
                       ({blockMeta.timeRange})
                     </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground font-mono">
                     {
                       blockRoutines.filter((r) =>
                         routineLogs.some(
@@ -930,7 +693,7 @@ function RoutinesPageContent() {
                           </button>
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="p-1 rounded-md bg-muted/60 text-foreground border border-border/40 shrink-0">
                                 <DynamicIcon name={routine.icon} className="h-3.5 w-3.5" />
                               </span>
@@ -946,22 +709,20 @@ function RoutinesPageContent() {
                                 {routine.title}
                               </span>
 
-                              {/* Donduruldu Rozeti */}
                               {isFrozen && (
                                 <Badge
                                   variant="outline"
                                   className="text-[11px] px-1.5 py-0 border-sky-500/40 bg-sky-500/10 text-sky-400 gap-0.5"
                                 >
                                   <Snowflake className="h-3 w-3" />
-                                  Donduruldu
+                                  Mola
                                 </Badge>
                               )}
 
-                              {/* Streak Rozeti */}
                               {streak.currentStreak > 0 && (
                                 <Badge
                                   variant="outline"
-                                  className="text-[11px] px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-400 gap-0.5"
+                                  className="text-[11px] px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-400 gap-0.5 font-mono"
                                 >
                                   <Flame className="h-3 w-3" />
                                   {streak.currentStreak}g
@@ -972,25 +733,14 @@ function RoutinesPageContent() {
                                 <Badge
                                   variant="outline"
                                   className="text-[11px] px-1.5 py-0 border-rose-500/40 bg-rose-500/10 text-rose-400 gap-0.5"
-                                  title="Dün kaçırıldı! Bugün yaparsan zincir kurtarılacak (Never Miss Twice)."
+                                  title="Dün kaçırıldı; bugün yaparsan seri devam eder."
                                 >
                                   <AlertTriangle className="h-3 w-3" />
-                                  Çatlak!
-                                </Badge>
-                              )}
-
-                              {streak.isKintsugi && (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[11px] px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-300 gap-0.5"
-                                  title="Altın dikişle onarıldı (Kintsugi). Asla iki kez kaçırmadın!"
-                                >
-                                  <Sparkles className="h-3 w-3" /> Onarıldı
+                                  Seri riskte
                                 </Badge>
                               )}
                             </div>
 
-                            {/* Açıklama / Hedef / Minimum Doz */}
                             <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                               {isLowBattery && routine.minimum_effective_dose ? (
                                 <span className="text-amber-400/90 font-medium inline-flex items-center gap-1">
@@ -1000,20 +750,11 @@ function RoutinesPageContent() {
                                 <span>{routine.target_duration_minutes || 15} dk</span>
                               )}
 
-                              {routine.identity_persona && (
-                                <>
-                                  <span>•</span>
-                                  <span className="text-primary/80 font-medium">
-                                    {routine.identity_persona}
-                                  </span>
-                                </>
-                              )}
-
                               {todayLog?.note && (
                                 <>
                                   <span>•</span>
-                                  <span className="italic text-muted-foreground/80 truncate max-w-[140px]">
-                                    "{todayLog.note}"
+                                  <span className="italic text-muted-foreground/80 truncate max-w-[200px]">
+                                    &ldquo;{todayLog.note}&rdquo;
                                   </span>
                                 </>
                               )}
@@ -1021,20 +762,8 @@ function RoutinesPageContent() {
                           </div>
                         </div>
 
-                        {/* Sağ Taraf: Hızlı Araçlar (Sayaç, Mola, Not, Düzenle, Sil) */}
-                        <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                          {/* Sayaç Başlat */}
-                          <button
-                            type="button"
-                            onClick={() => handleStartTimer(routine)}
-                            className="h-8 w-8 min-h-[32px] min-w-[32px] rounded-md hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center"
-                            aria-label={`"${routine.title}" için sayaç başlat`}
-                            title="Zen Odak Sayacını Başlat"
-                          >
-                            <Clock className="h-4 w-4" />
-                          </button>
-
-                          {/* Bugün Dondur / Mola */}
+                        {/* Sağ Taraf: Hızlı Araçlar (Mola, Not, Düzenle, Sil) */}
+                        <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity shrink-0">
                           <button
                             type="button"
                             onClick={() => handleToggleRoutine(routine.id, 'frozen')}
@@ -1049,7 +778,6 @@ function RoutinesPageContent() {
                             <Snowflake className="h-4 w-4" />
                           </button>
 
-                          {/* Not Ekle */}
                           <button
                             type="button"
                             onClick={() => {
@@ -1063,7 +791,6 @@ function RoutinesPageContent() {
                             <FileText className="h-4 w-4" />
                           </button>
 
-                          {/* Düzenle */}
                           <button
                             type="button"
                             onClick={() => handleOpenEditModal(routine)}
@@ -1074,7 +801,6 @@ function RoutinesPageContent() {
                             <Edit2 className="h-4 w-4" />
                           </button>
 
-                          {/* Sil */}
                           <button
                             type="button"
                             onClick={() => setRoutineToDelete({ id: routine.id, title: routine.title })}
@@ -1093,7 +819,7 @@ function RoutinesPageContent() {
             )
           })}
 
-          {/* Yaklaşan / İleri Tarihli Rutinler (Seçili tarihte henüz başlamamış olanlar) */}
+          {/* Yaklaşan / İleri Tarihli Rutinler */}
           {(() => {
             const upcomingRoutines = routines.filter((r) => r.is_active && getRoutineStartDate(r) > selectedDate)
             if (upcomingRoutines.length === 0) return null
@@ -1126,7 +852,7 @@ function RoutinesPageContent() {
                                 variant="outline"
                                 className="text-[10px] px-1.5 py-0 border-primary/30 text-primary bg-primary/5"
                               >
-                                {parseYmdToDate(startDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}'da başlayacak
+                                {parseYmdToDate(startDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}&apos;da başlayacak
                               </Badge>
                             </div>
                             <div className="text-xs text-muted-foreground mt-0.5">
@@ -1177,145 +903,29 @@ function RoutinesPageContent() {
           )}
         </div>
 
-        {/* Mobile Toggle for Constellation & Calendar */}
+        {/* Mobile Toggle for Calendar & Consistency */}
         <div className="lg:hidden">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setShowConstellationOnMobile(!showConstellationOnMobile)}
+            onClick={() => setShowInsightsOnMobile(!showInsightsOnMobile)}
             className="w-full flex items-center justify-between text-xs min-h-[38px] border-border/80"
           >
             <span className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-primary" />
-              <span>Alışkanlık Ağı & Aylık Takvim</span>
+              <CalendarIcon className="h-4 w-4 text-primary" />
+              <span>Aylık Takvim &amp; Tutarlılık</span>
             </span>
             <span className="text-[11px] font-medium text-muted-foreground">
-              {showConstellationOnMobile ? 'Gizle ▲' : 'Göster ▼'}
+              {showInsightsOnMobile ? 'Gizle ▲' : 'Göster ▼'}
             </span>
           </Button>
         </div>
 
-        {/* SAĞ SÜTUN: ALIŞKANLIK AĞI & AYLIK TAKVİM (lg:col-span-5) */}
-        <div className={`lg:col-span-5 space-y-6 ${showConstellationOnMobile ? 'block' : 'hidden lg:block'}`}>
-          {/* ÜST KUTU: İNTERAKTİF ALIŞKANLIK AĞI */}
-          <Card className="border-border bg-card overflow-hidden relative shadow-sm">
-            <div className="p-4 border-b border-border flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <Target className="h-4 w-4 text-primary" />
-                  <h3 className="text-sm font-semibold text-foreground tracking-wide">
-                    Alışkanlık & Ritim Ağı
-                  </h3>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  {constellationGraph.formationDescription}
-                </p>
-              </div>
-
-              <Badge
-                variant="outline"
-                className="text-xs px-2 text-foreground border-border"
-              >
-                {constellationGraph.formationName}
-              </Badge>
-            </div>
-
-            {/* SVG Alanı */}
-            <div className="relative w-full aspect-square max-h-[360px] bg-muted/20 flex items-center justify-center p-4">
-              <svg viewBox="0 0 100 100" className="w-full h-full relative z-10 overflow-visible">
-                <defs>
-                  <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feGaussianBlur stdDeviation="2" result="blur" />
-                    <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                  </filter>
-                  <linearGradient id="activeBeam" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity="0.9" />
-                    <stop offset="100%" stopColor="#6366f1" stopOpacity="0.9" />
-                  </linearGradient>
-                </defs>
-
-                {/* Işık Bağlantıları (Edges) */}
-                {constellationGraph.edges.map((edge, idx) => (
-                  <line
-                    key={`edge-${idx}`}
-                    x1={edge.fromX}
-                    y1={edge.fromY}
-                    x2={edge.toX}
-                    y2={edge.toY}
-                    stroke={edge.isActive ? 'url(#activeBeam)' : '#1e293b'}
-                    strokeWidth={edge.isActive ? '1.8' : '0.8'}
-                    strokeDasharray={edge.isActive ? 'none' : '2 2'}
-                    filter={edge.isActive ? 'url(#glow)' : undefined}
-                    className="transition-all duration-700"
-                  />
-                ))}
-
-                {/* Yıldız Düğümleri (Nodes) */}
-                {constellationGraph.nodes.map((node) => {
-                  const isDone = node.isCompleted
-
-                  return (
-                    <g
-                      key={node.id}
-                      className="cursor-pointer group/star transition-transform duration-300"
-                      onClick={() => handleToggleRoutine(node.routineId)}
-                    >
-                      {/* Dış Halka Işıma */}
-                      {isDone && (
-                        <circle
-                          cx={node.x}
-                          cy={node.y}
-                          r="6"
-                          fill="none"
-                          stroke="#10b981"
-                          strokeWidth="0.5"
-                          opacity="0.6"
-                          className="animate-ping origin-center"
-                        />
-                      )}
-
-                      {/* Ana Yıldız Gövdesi */}
-                      <circle
-                        cx={node.x}
-                        cy={node.y}
-                        r={isDone ? '3.8' : '2.8'}
-                        fill={isDone ? '#10b981' : '#334155'}
-                        stroke={isDone ? '#6ee7b7' : '#475569'}
-                        strokeWidth="1"
-                        filter={isDone ? 'url(#glow)' : undefined}
-                        className="transition-all duration-500 group-hover/star:scale-125"
-                      />
-
-                      {/* İsim Etiketi */}
-                      <text
-                        x={node.x}
-                        y={node.y - 6}
-                        textAnchor="middle"
-                        className="text-[4.5px] fill-slate-300 font-sans pointer-events-none select-none"
-                      >
-                        {node.title.slice(0, 12)}
-                      </text>
-                    </g>
-                  )
-                })}
-              </svg>
-
-              {/* Ortada Pusula / Boş Durum Bilgisi */}
-              {constellationGraph.nodes.length === 0 && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
-                  <Compass className="h-8 w-8 text-slate-600 mb-2" />
-                  <p className="text-xs text-muted-foreground">
-                    Rutin eklediğinizde aktivite haritası görüntülenecektir.
-                  </p>
-                </div>
-              )}
-            </div>
-          </Card>
-
-          {/* ALT KUTU: AYLIK RİTİM TAKVİMİ (MONTHLY CALENDAR HEAT GRID) */}
+        {/* SAĞ SÜTUN: AYLIK RİTİM TAKVİMİ + 30 GÜNLÜK TUTARLILIK */}
+        <div className={`lg:col-span-5 space-y-6 ${showInsightsOnMobile ? 'block' : 'hidden lg:block'}`}>
+          {/* AYLIK RİTİM TAKVİMİ */}
           <Card className="border-border/60 bg-card/60 backdrop-blur-sm">
             <CardContent className="p-4 space-y-3">
-              {/* Ay Başlığı ve Navigasyon */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <CalendarIcon className="h-4 w-4 text-primary" />
@@ -1355,7 +965,6 @@ function RoutinesPageContent() {
                 </div>
               </div>
 
-              {/* Hafta Günleri Başlığı */}
               <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-muted-foreground uppercase tracking-wider pb-1 border-b border-border/50">
                 <span>Pzt</span>
                 <span>Sal</span>
@@ -1366,7 +975,6 @@ function RoutinesPageContent() {
                 <span>Paz</span>
               </div>
 
-              {/* Takvim Günleri Izgarası */}
               <div className="grid grid-cols-7 gap-1">
                 {monthCalendarDays.map((day, idx) => {
                   const isSelected = day.date === selectedDate
@@ -1395,7 +1003,6 @@ function RoutinesPageContent() {
                     >
                       <span className="text-[11px] leading-none">{day.dayNumber}</span>
 
-                      {/* Tamamlama Gösterge Noktası */}
                       <div className="mt-1 flex items-center justify-center">
                         {day.isFrozenDay ? (
                           <span
@@ -1429,11 +1036,14 @@ function RoutinesPageContent() {
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_4px_#38bdf8]" />
-                  Mola / Donduruldu
+                  Mola
                 </span>
               </div>
             </CardContent>
           </Card>
+
+          {/* 30 GÜNLÜK RUTİN TUTARLILIK ÖZETİ */}
+          <RoutineConsistencyCard summary={consistencySummary} />
         </div>
       </div>
 
@@ -1441,7 +1051,7 @@ function RoutinesPageContent() {
       <Modal
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
-        title={editingRoutine ? 'Rutini Düzenle' : 'Yeni Rutin / Ritüel Ekle'}
+        title={editingRoutine ? 'Rutini Düzenle' : 'Yeni Rutin Ekle'}
       >
         <form onSubmit={handleSaveRoutine} className="space-y-3">
           <div className="flex gap-3">
@@ -1518,8 +1128,8 @@ function RoutinesPageContent() {
           </div>
 
           <div>
-            <label htmlFor="routine-form-med" className="text-xs font-semibold block mb-1">
-              Minimum Etkili Doz (Düşük Pil Hedefi)
+            <label htmlFor="routine-form-med" className="text-xs font-semibold block mb-1 text-muted-foreground">
+              Düşük Enerji Hedefi — Mikro Doz (Opsiyonel)
             </label>
             <Input
               id="routine-form-med"
@@ -1528,20 +1138,6 @@ function RoutinesPageContent() {
                 setFormData({ ...formData, minimum_effective_dose: e.target.value })
               }
               placeholder="Zor günlerde: 1 sayfa oku / 2 dk esne / 1 satır kod yaz"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="routine-form-persona" className="text-xs font-semibold block mb-1 text-muted-foreground">
-              Hedeflenen Kimlik Personası (Opsiyonel)
-            </label>
-            <Input
-              id="routine-form-persona"
-              value={formData.identity_persona}
-              onChange={(e) =>
-                setFormData({ ...formData, identity_persona: e.target.value })
-              }
-              placeholder="Örn: Bağımsız Üretici, Sakin Zihin"
             />
           </div>
 
@@ -1560,73 +1156,7 @@ function RoutinesPageContent() {
         </form>
       </Modal>
 
-      {/* 5. Mini Zen Odak Sayacı Modalı (Pomodoro) */}
-      <Modal
-        isOpen={isTimerOpen}
-        onClose={() => {
-          setIsTimerOpen(false)
-          setIsTimerRunning(false)
-        }}
-        title={`Zen Odak Sayacı: ${activeTimerRoutine?.title || 'Odak'}`}
-        size="md"
-      >
-        <div className="text-center py-3 space-y-4">
-          <div className="inline-block px-7 py-6 rounded-full border-4 border-primary/30 bg-primary/5 shadow-2xl relative">
-            <div className="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-foreground">
-              {String(Math.floor(timerSecondsLeft / 60)).padStart(2, '0')}:
-              {String(timerSecondsLeft % 60).padStart(2, '0')}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1.5 font-medium">
-              {activeTimerRoutine?.identity_persona
-                ? `Oy Verilen Kimlik: ${activeTimerRoutine.identity_persona}`
-                : 'Derin Odak Seansı'}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button
-              size="sm"
-              variant={isTimerRunning ? 'outline' : 'default'}
-              onClick={() => setIsTimerRunning(!isTimerRunning)}
-              className="gap-1.5 px-4"
-            >
-              {isTimerRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              <span>{isTimerRunning ? 'Duraklat' : 'Başlat'}</span>
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setIsTimerRunning(false)
-                setTimerSecondsLeft((activeTimerRoutine?.target_duration_minutes || 25) * 60)
-              }}
-              className="gap-1.5"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Sıfırla</span>
-            </Button>
-
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                if (activeTimerRoutine) {
-                  handleToggleRoutine(activeTimerRoutine.id)
-                  setIsTimerOpen(false)
-                  setIsTimerRunning(false)
-                }
-              }}
-              className="gap-1.5 text-emerald-400"
-            >
-              <Check className="h-4 w-4" />
-              <span>Tamamlandı İşaretle</span>
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* 6. Hızlı Not Ekleme Modalı */}
+      {/* 5. Hızlı Not Ekleme Modalı */}
       <Modal
         isOpen={!!noteRoutine}
         onClose={() => setNoteRoutine(null)}
@@ -1635,7 +1165,7 @@ function RoutinesPageContent() {
       >
         <div className="space-y-4">
           <label htmlFor="routine-note-input" className="text-xs text-muted-foreground block">
-            {selectedDate} tarihi için bu rutine dair kısa bir hatıra veya ölçüm not et (Örn: "24 sayfa okundu", "3km koşuldu").
+            {selectedDate} tarihi için kısa bir ölçüm veya not ekleyin (Örn: &ldquo;24 sayfa okundu&rdquo;).
           </label>
           <Input
             id="routine-note-input"
@@ -1653,7 +1183,7 @@ function RoutinesPageContent() {
         </div>
       </Modal>
 
-      {/* 7. Rutin Silme Onay Modalı */}
+      {/* 6. Rutin Silme Onay Modalı */}
       <ConfirmDialog
         isOpen={!!routineToDelete}
         onClose={() => setRoutineToDelete(null)}
@@ -1672,7 +1202,7 @@ export default function RoutinesPage() {
     <Suspense
       fallback={
         <div className="p-8 text-center text-muted-foreground text-sm">
-          Gökyüzü yükleniyor...
+          Rutinler yükleniyor...
         </div>
       }
     >

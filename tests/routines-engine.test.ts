@@ -15,6 +15,7 @@ import {
   getDailyCompletionStatus,
   DAILY_COMPLETION_META,
   getRoutineStartDate,
+  calculateRoutineConsistency,
 } from '@/lib/routines-engine'
 import { Routine, RoutineLog } from '@/types/database'
 
@@ -537,6 +538,47 @@ describe('Routines Engine Tests', () => {
         expect(r.title).toBeDefined()
         expect(r.is_active).toBe(true)
       })
+    })
+  })
+
+  describe('calculateRoutineConsistency', () => {
+    it('22. Aktif rutinler için 30 günlük tutarlılığı başlangıç tarihi ve dondurulan günlere göre hesaplar', () => {
+      const routines = [
+        createRoutine({ id: 'r-new', time_block: 'morning', created_at: '2026-09-11T00:00:00Z' }),
+        createRoutine({ id: 'r-old', time_block: 'evening', created_at: '2026-08-01T00:00:00Z' }),
+      ]
+      // Reference: 2026-09-15
+      // r-new started 2026-09-11 -> 5 days (11,12,13,14,15). 14th is frozen -> 4 eligible days, 2 completed -> %50
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-new', log_date: '2026-09-11', status: 'completed' }),
+        createLog({ id: 'l2', routine_id: 'r-new', log_date: '2026-09-14', status: 'frozen' }),
+        createLog({ id: 'l3', routine_id: 'r-new', log_date: '2026-09-15', status: 'micro_dose' }),
+        // r-old: 30 eligible days, 3 completed -> %10
+        createLog({ id: 'l4', routine_id: 'r-old', log_date: '2026-09-13', status: 'completed' }),
+        createLog({ id: 'l5', routine_id: 'r-old', log_date: '2026-09-14', status: 'completed' }),
+        createLog({ id: 'l6', routine_id: 'r-old', log_date: '2026-09-15', status: 'completed' }),
+      ]
+
+      const summary = calculateRoutineConsistency(routines, logs, '2026-09-15', 30)
+      expect(summary.items).toHaveLength(2)
+      const newItem = summary.items.find((i) => i.routineId === 'r-new')!
+      const oldItem = summary.items.find((i) => i.routineId === 'r-old')!
+
+      expect(newItem.eligibleDays).toBe(4)
+      expect(newItem.completedDays).toBe(2)
+      expect(newItem.consistencyRate).toBe(50)
+
+      expect(oldItem.eligibleDays).toBe(30)
+      expect(oldItem.completedDays).toBe(3)
+      expect(oldItem.consistencyRate).toBe(10)
+
+      expect(summary.overallRate).toBe(30)
+      expect(summary.bestStreak).toBe(3)
+    })
+
+    it('23. Aktif rutin yoksa boş özet döner', () => {
+      const summary = calculateRoutineConsistency([], [], '2026-09-15', 30)
+      expect(summary).toEqual({ items: [], overallRate: 0, bestStreak: 0 })
     })
   })
 })
