@@ -13,8 +13,11 @@ import type {
   JournalEntry,
   StatementImport,
   AgendaItem,
+  YearlyGoal,
   DebtInstallment,
   Income,
+  AccountBalanceSnapshot,
+  FinancialEffect,
 } from '@/types/database'
 import { z } from 'zod'
 
@@ -29,12 +32,15 @@ export interface PusulaVaultData {
   merchant_mappings: MerchantMapping[]
   investments: Investment[]
   projects: Project[]
+  yearly_goals: YearlyGoal[]
   debt_installments: DebtInstallment[]
   agenda_items: AgendaItem[]
   routines: Routine[]
   routine_logs: RoutineLog[]
   journal_entries: JournalEntry[]
   statement_imports: StatementImport[]
+  account_balance_snapshots: AccountBalanceSnapshot[]
+  financial_effects: FinancialEffect[]
 }
 
 export interface VaultManifest {
@@ -62,12 +68,15 @@ export const EMPTY_VAULT_DATA: PusulaVaultData = {
   merchant_mappings: [],
   investments: [],
   projects: [],
+  yearly_goals: [],
   debt_installments: [],
   agenda_items: [],
   routines: [],
   routine_logs: [],
   journal_entries: [],
   statement_imports: [],
+  account_balance_snapshots: [],
+  financial_effects: [],
 }
 
 export const VAULT_TABLE_LABELS: Record<keyof PusulaVaultData, { label: string; icon: string; category: string }> = {
@@ -81,12 +90,15 @@ export const VAULT_TABLE_LABELS: Record<keyof PusulaVaultData, { label: string; 
   investments: { label: 'Yatırımlar & Portföy', icon: '', category: 'Finans' },
   merchant_mappings: { label: 'Eşleştirme Kuralları', icon: '', category: 'Finans' },
   projects: { label: 'Projeler & Fikirler', icon: '', category: 'Çalışma' },
+  yearly_goals: { label: 'Yıllık Hedefler', icon: '', category: 'Çalışma' },
   debt_installments: { label: 'Borç Taksitleri', icon: '', category: 'Finans' },
   agenda_items: { label: 'Ajanda & Odak Masası', icon: '', category: 'Çalışma' },
   routines: { label: 'Rutinler & Alışkanlıklar', icon: '', category: 'Kişisel' },
   routine_logs: { label: 'Rutin Kayıtları', icon: '', category: 'Kişisel' },
   journal_entries: { label: 'Günlük Kayıtları', icon: '', category: 'Kişisel' },
   statement_imports: { label: 'Ekstre Yüklemeleri', icon: '', category: 'Finans' },
+  account_balance_snapshots: { label: 'Hesap Bakiye Anlık Görüntüleri', icon: '', category: 'Finans' },
+  financial_effects: { label: 'Ekstre Finansal Etkileri', icon: '', category: 'Finans' },
 }
 
 // ---------------------------------------------------------------------------
@@ -105,12 +117,15 @@ export function createVaultPayload(data: Partial<PusulaVaultData>): VaultPayload
     merchant_mappings: data.merchant_mappings || [],
     investments: data.investments || [],
     projects: data.projects || [],
+    yearly_goals: data.yearly_goals || [],
     debt_installments: data.debt_installments || [],
     agenda_items: data.agenda_items || [],
     routines: data.routines || [],
     routine_logs: data.routine_logs || [],
     journal_entries: data.journal_entries || [],
     statement_imports: data.statement_imports || [],
+    account_balance_snapshots: data.account_balance_snapshots || [],
+    financial_effects: data.financial_effects || [],
   }
 
   const counts: Record<keyof PusulaVaultData, number> = {
@@ -124,12 +139,15 @@ export function createVaultPayload(data: Partial<PusulaVaultData>): VaultPayload
     merchant_mappings: completeData.merchant_mappings.length,
     investments: completeData.investments.length,
     projects: completeData.projects.length,
+    yearly_goals: completeData.yearly_goals.length,
     debt_installments: completeData.debt_installments.length,
     agenda_items: completeData.agenda_items.length,
     routines: completeData.routines.length,
     routine_logs: completeData.routine_logs.length,
     journal_entries: completeData.journal_entries.length,
     statement_imports: completeData.statement_imports.length,
+    account_balance_snapshots: completeData.account_balance_snapshots.length,
+    financial_effects: completeData.financial_effects.length,
   }
 
   const total_records = Object.values(counts).reduce((a, b) => a + b, 0)
@@ -203,12 +221,15 @@ export function validateVaultPayload(rawJsonOrObject: unknown): ValidationResult
       merchant_mappings: Array.isArray(payload.data.merchant_mappings) ? payload.data.merchant_mappings : [],
       investments: Array.isArray(payload.data.investments) ? payload.data.investments : [],
       projects: Array.isArray(payload.data.projects) ? payload.data.projects : [],
+      yearly_goals: Array.isArray(payload.data.yearly_goals) ? payload.data.yearly_goals : [],
       debt_installments: Array.isArray(payload.data.debt_installments) ? payload.data.debt_installments : [],
       agenda_items: Array.isArray(payload.data.agenda_items) ? payload.data.agenda_items : [],
       routines: Array.isArray(payload.data.routines) ? payload.data.routines : [],
       routine_logs: Array.isArray(payload.data.routine_logs) ? payload.data.routine_logs : [],
       journal_entries: Array.isArray(payload.data.journal_entries) ? payload.data.journal_entries : [],
       statement_imports: Array.isArray(payload.data.statement_imports) ? payload.data.statement_imports : [],
+      account_balance_snapshots: Array.isArray(payload.data.account_balance_snapshots) ? payload.data.account_balance_snapshots : [],
+      financial_effects: Array.isArray(payload.data.financial_effects) ? payload.data.financial_effects : [],
     }
 
     const verifiedPayload: VaultPayload = {

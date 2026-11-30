@@ -32,6 +32,7 @@ import {
   Inbox,
   CheckCheck,
   CalendarPlus,
+  Target,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -42,11 +43,12 @@ import { Select } from '@/components/ui/select'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PageHeader } from '@/components/layout/page-header'
+import { YearlyGoalsView } from '@/components/planning/yearly-goals-view'
 import { useToast } from '@/lib/toast-context'
 import { isUUID } from '@/lib/utils'
 import { useTimer, formatMinutesHours, type TimerMode } from '@/lib/timer-context'
 import { isMissingRelationError, requireMutationData } from '@/lib/supabase/mutation'
-import type { AgendaItem, Project } from '@/types/database'
+import type { AgendaItem, Project, YearlyGoal } from '@/types/database'
 
 function toLocalDateString(d: Date): string {
   const year = d.getFullYear()
@@ -116,15 +118,15 @@ function AgendaContent() {
     formatTime,
   } = useTimer()
 
-  const [viewMode, setViewMode] = useState<'daily' | 'calendar' | 'backlog'>('daily')
+  const [viewMode, setViewMode] = useState<'calendar' | 'daily' | 'backlog' | 'goals'>('calendar')
   const [selectedDate, setSelectedDate] = useState<string>(() => toLocalDateString(new Date()))
   const [calendarYear, setCalendarYear] = useState(() => new Date().getFullYear())
   const [calendarMonth, setCalendarMonth] = useState(() => new Date().getMonth()) // 0 - 11
 
   const [items, setItems] = useState<AgendaItem[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [yearlyGoals, setYearlyGoals] = useState<YearlyGoal[]>([])
   const [loading, setLoading] = useState(true)
-  const [isDbFallback, setIsDbFallback] = useState(false)
   const [filterTab, setFilterTab] = useState<'all' | 'planned' | 'completed'>('all')
   const [backlogFilterTab, setBacklogFilterTab] = useState<'all' | 'planned' | 'completed'>('all')
   const [showTimerControls, setShowTimerControls] = useState(false)
@@ -159,15 +161,7 @@ function AgendaContent() {
 
   const todayStr = useMemo(() => toLocalDateString(new Date()), [])
 
-  // Sync to state and localStorage cache
-  const syncLocal = (newItems: AgendaItem[]) => {
-    setItems(newItems)
-    try {
-      localStorage.setItem('pusula_local_agenda_items', JSON.stringify(newItems))
-    } catch {}
-  }
-
-  // Load items & projects
+  // Load items, projects & yearly goals
   useEffect(() => {
     loadData()
   }, [])
@@ -183,43 +177,35 @@ function AgendaContent() {
     setLoading(true)
     try {
       const supabase = createClient()
-      const [{ data: itemsData, error: itemsError }, { data: projectsData }] = await Promise.all([
+      const [
+        { data: itemsData, error: itemsError },
+        { data: projectsData },
+        { data: goalsData, error: goalsError },
+      ] = await Promise.all([
         supabase
           .from('agenda_items')
           .select('*')
           .order('plan_time', { ascending: true, nullsFirst: false })
           .order('created_at', { ascending: true }),
         supabase.from('projects').select('*').order('name'),
+        supabase.from('yearly_goals').select('*').order('year', { ascending: false }).order('created_at', { ascending: true }),
       ])
 
-      if (itemsError && isMissingRelationError(itemsError)) {
-        console.warn('agenda_items remote notice (fallback to local):', itemsError.message)
-        setIsDbFallback(true)
-        const cached = localStorage.getItem('pusula_local_agenda_items')
-        if (cached) {
-          try {
-            const parsed = JSON.parse(cached)
-            const cleaned = Array.isArray(parsed)
-              ? parsed.filter((it: any) => it.title !== 'Bugünün Öncelikli Görevini Tamamla')
-              : []
-            setItems(cleaned)
-          } catch {
-            setItems([])
-          }
-        } else {
-          setItems([])
-        }
-      } else if (itemsError) {
-        setIsDbFallback(false)
+      if (itemsError) {
         throw new Error(itemsError.message)
-      } else if (itemsData) {
-        setIsDbFallback(false)
-        const validItems = itemsData.filter((it: any) => it.title !== 'Bugünün Öncelikli Görevini Tamamla')
-        setItems(validItems)
-        localStorage.setItem('pusula_local_agenda_items', JSON.stringify(validItems))
       }
+      setItems((itemsData || []).filter((it: any) => it.title !== 'Bugünün Öncelikli Görevini Tamamla'))
 
       if (projectsData) setProjects(projectsData)
+
+      if (goalsError) {
+        if (!isMissingRelationError(goalsError)) {
+          console.warn('yearly_goals load warning:', goalsError.message)
+        }
+        setYearlyGoals([])
+      } else {
+        setYearlyGoals(goalsData || [])
+      }
     } catch (err: any) {
       console.error('Error loading agenda data:', err)
       toast.error(err.message || 'Ajanda verileri yüklenemedi.')
@@ -234,61 +220,33 @@ function AgendaContent() {
     if (!quickTitle.trim()) return
 
     setQuickSubmitting(true)
-    const localId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'item-' + Date.now()
     const targetPlanDate = quickIsBacklog ? null : selectedDate
-    const newItem: AgendaItem = {
-      id: localId,
-      user_id: 'local',
-      title: quickTitle.trim(),
-      plan_date: targetPlanDate,
-      plan_time: quickIsBacklog ? null : (quickTime.trim() || null),
-      project_id: quickProjectId || null,
-      status: 'planned',
-      timer_mode: 'stopwatch',
-      pomodoro_target_minutes: 25,
-      duration_seconds: 0,
-      notes: null,
-      completed_at: null,
-      is_late_completed: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
 
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const {
-          data: { user },
-        } = await supabase.auth.getUser()
-        if (user) newItem.user_id = user.id
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
 
-        const result = await supabase
-          .from('agenda_items')
-          .insert({
-            user_id: newItem.user_id,
-            title: newItem.title,
-            plan_date: newItem.plan_date,
-            plan_time: newItem.plan_time,
-            project_id: newItem.project_id,
-            status: 'planned',
-            timer_mode: 'stopwatch',
-            duration_seconds: 0,
-            is_late_completed: false,
-          })
-          .select()
-          .single()
+      const result = await supabase
+        .from('agenda_items')
+        .insert({
+          user_id: user.id,
+          title: quickTitle.trim(),
+          plan_date: targetPlanDate,
+          plan_time: quickIsBacklog ? null : (quickTime.trim() || null),
+          project_id: quickProjectId || null,
+          status: 'planned',
+          timer_mode: 'stopwatch',
+          duration_seconds: 0,
+          is_late_completed: false,
+        })
+        .select()
+        .single()
 
-        const data = requireMutationData(result, 'Ajanda kaydı backend tarafından doğrulanamadı.')
-        syncLocal([...items, data])
-      } else {
-        syncLocal([...items, newItem])
-        toast.warning('Ajanda tablosu bulunamadığı için kayıt yalnızca bu cihazda saklandı.')
-        setQuickTitle('')
-        setQuickTime('')
-        setQuickProjectId('')
-        setQuickIsBacklog(false)
-        return
-      }
+      const data = requireMutationData(result, 'Ajanda kaydı backend tarafından doğrulanamadı.')
+      setItems((prev) => [...prev, data])
 
       setQuickTitle('')
       setQuickTime('')
@@ -312,59 +270,34 @@ function AgendaContent() {
     if (!modalTitle.trim()) return
 
     setModalSubmitting(true)
-    const localId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'item-' + Date.now()
     const targetPlanDate = modalIsUndated ? null : (modalDate || null)
-    const newItem: AgendaItem = {
-      id: localId,
-      user_id: 'local',
-      title: modalTitle.trim(),
-      plan_date: targetPlanDate,
-      plan_time: modalIsUndated ? null : (modalTime.trim() || null),
-      project_id: modalProjectId || null,
-      status: 'planned',
-      timer_mode: modalTimerMode,
-      pomodoro_target_minutes: modalTimerMode === 'pomodoro' ? 25 : null,
-      duration_seconds: 0,
-      notes: null,
-      completed_at: null,
-      is_late_completed: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
 
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const {
-          data: { user },
-        } = await supabase.auth.getUser()
-        if (user) newItem.user_id = user.id
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
 
-        const result = await supabase
-          .from('agenda_items')
-          .insert({
-            user_id: newItem.user_id,
-            title: newItem.title,
-            plan_date: newItem.plan_date,
-            plan_time: newItem.plan_time,
-            project_id: newItem.project_id,
-            status: 'planned',
-            timer_mode: modalTimerMode,
-            pomodoro_target_minutes: modalTimerMode === 'pomodoro' ? 25 : null,
-            duration_seconds: 0,
-            is_late_completed: false,
-          })
-          .select()
-          .single()
+      const result = await supabase
+        .from('agenda_items')
+        .insert({
+          user_id: user.id,
+          title: modalTitle.trim(),
+          plan_date: targetPlanDate,
+          plan_time: modalIsUndated ? null : (modalTime.trim() || null),
+          project_id: modalProjectId || null,
+          status: 'planned',
+          timer_mode: modalTimerMode,
+          pomodoro_target_minutes: modalTimerMode === 'pomodoro' ? 25 : null,
+          duration_seconds: 0,
+          is_late_completed: false,
+        })
+        .select()
+        .single()
 
-        const data = requireMutationData(result, 'Ajanda kaydı backend tarafından doğrulanamadı.')
-        syncLocal([...items, data])
-      } else {
-        syncLocal([...items, newItem])
-        toast.warning('Ajanda tablosu bulunamadığı için kayıt yalnızca bu cihazda saklandı.')
-        setIsModalOpen(false)
-        return
-      }
+      const data = requireMutationData(result, 'Ajanda kaydı backend tarafından doğrulanamadı.')
+      setItems((prev) => [...prev, data])
 
       setIsModalOpen(false)
       setModalTitle('')
@@ -389,18 +322,17 @@ function AgendaContent() {
     const completedAt = nextStatus === 'completed' ? new Date().toISOString() : null
 
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const result = await supabase
-          .from('agenda_items')
-          .update({ status: nextStatus, completed_at: completedAt })
-          .eq('id', item.id)
-          .select('id')
-          .single()
-        requireMutationData(result, 'Ajanda durumu backend tarafından doğrulanamadı.')
-      }
-      const updated = items.map((i) => (i.id === item.id ? { ...i, status: nextStatus, completed_at: completedAt } : i))
-      syncLocal(updated)
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .update({ status: nextStatus, completed_at: completedAt })
+        .eq('id', item.id)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Ajanda durumu backend tarafından doğrulanamadı.')
+      setItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, status: nextStatus, completed_at: completedAt } : i))
+      )
       if (nextStatus === 'completed') toast.success(`"${item.title}" tamamlandı!`)
     } catch (err: any) {
       toast.error(err.message || 'Ajanda durumu güncellenemedi.')
@@ -412,12 +344,12 @@ function AgendaContent() {
     if (!itemToDelete) return
     const id = itemToDelete.id
     try {
-      if (!isDbFallback && isUUID(id)) {
+      if (isUUID(id)) {
         const supabase = createClient()
         const result = await supabase.from('agenda_items').delete().eq('id', id).select('id').single()
         requireMutationData(result, 'Ajanda kaydının silindiği doğrulanamadı.')
       }
-      syncLocal(items.filter((i) => i.id !== id))
+      setItems((prev) => prev.filter((i) => i.id !== id))
       if (activeTimer?.itemId === id) discardTimer()
       toast.success('Ajanda maddesi silindi')
       setItemToDelete(null)
@@ -429,12 +361,10 @@ function AgendaContent() {
   // Move single item to today (Carry-over)
   const handleMoveToToday = async (item: AgendaItem) => {
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const result = await supabase.from('agenda_items').update({ plan_date: todayStr }).eq('id', item.id).select('id').single()
-        requireMutationData(result, 'Ajanda taşıma işlemi doğrulanamadı.')
-      }
-      syncLocal(items.map((i) => (i.id === item.id ? { ...i, plan_date: todayStr } : i)))
+      const supabase = createClient()
+      const result = await supabase.from('agenda_items').update({ plan_date: todayStr }).eq('id', item.id).select('id').single()
+      requireMutationData(result, 'Ajanda taşıma işlemi doğrulanamadı.')
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, plan_date: todayStr } : i)))
       toast.success(`✨ "${item.title}" bugünün ajandasına aktarıldı!`)
     } catch (err: any) {
       toast.error(err.message || 'Ajanda maddesi taşınamadı.')
@@ -444,15 +374,13 @@ function AgendaContent() {
   // Move all uncompleted items of a past day to today
   const handleMoveAllToToday = async (uncompletedItems: AgendaItem[]) => {
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const ids = uncompletedItems.map((item) => item.id)
-        const result = await supabase.from('agenda_items').update({ plan_date: todayStr }).in('id', ids).select('id')
-        const rows = requireMutationData(result, 'Ajanda taşıma işlemi doğrulanamadı.')
-        if (rows.length !== ids.length) throw new Error('Bazı ajanda kayıtları backend tarafından güncellenmedi.')
-      }
+      const supabase = createClient()
+      const ids = uncompletedItems.map((item) => item.id)
+      const result = await supabase.from('agenda_items').update({ plan_date: todayStr }).in('id', ids).select('id')
+      const rows = requireMutationData(result, 'Ajanda taşıma işlemi doğrulanamadı.')
+      if (rows.length !== ids.length) throw new Error('Bazı ajanda kayıtları backend tarafından güncellenmedi.')
       const uncompletedIds = new Set(uncompletedItems.map((i) => i.id))
-      syncLocal(items.map((i) => (uncompletedIds.has(i.id) ? { ...i, plan_date: todayStr } : i)))
+      setItems((prev) => prev.map((i) => (uncompletedIds.has(i.id) ? { ...i, plan_date: todayStr } : i)))
       toast.success(`✨ ${uncompletedItems.length} görev bugünün ajandasına aktarıldı!`)
       setSelectedDate(todayStr)
     } catch (err: any) {
@@ -464,22 +392,20 @@ function AgendaContent() {
   const handleLateComplete = async (item: AgendaItem) => {
     const completedAt = new Date().toISOString()
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const result = await supabase
-          .from('agenda_items')
-          .update({
-            status: 'completed',
-            completed_at: completedAt,
-            is_late_completed: true,
-          })
-          .eq('id', item.id)
-          .select('id')
-          .single()
-        requireMutationData(result, 'Geç tamamlama işlemi doğrulanamadı.')
-      }
-      syncLocal(
-        items.map((i) =>
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .update({
+          status: 'completed',
+          completed_at: completedAt,
+          is_late_completed: true,
+        })
+        .eq('id', item.id)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Geç tamamlama işlemi doğrulanamadı.')
+      setItems((prev) =>
+        prev.map((i) =>
           i.id === item.id
             ? { ...i, status: 'completed', completed_at: completedAt, is_late_completed: true }
             : i
@@ -494,17 +420,15 @@ function AgendaContent() {
   // Schedule an item to a specific date (or move from backlog)
   const handleScheduleItem = async (item: AgendaItem, targetDate: string) => {
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const result = await supabase
-          .from('agenda_items')
-          .update({ plan_date: targetDate })
-          .eq('id', item.id)
-          .select('id')
-          .single()
-        requireMutationData(result, 'Tarih atama işlemi doğrulanamadı.')
-      }
-      syncLocal(items.map((i) => (i.id === item.id ? { ...i, plan_date: targetDate } : i)))
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .update({ plan_date: targetDate })
+        .eq('id', item.id)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Tarih atama işlemi doğrulanamadı.')
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, plan_date: targetDate } : i)))
       setSchedulingItem(null)
       if (targetDate === todayStr) {
         toast.success(`✨ "${item.title}" bugünün ajandasına planlandı!`)
@@ -519,17 +443,15 @@ function AgendaContent() {
   // Move a dated item back to backlog (remove plan_date)
   const handleMoveToBacklog = async (item: AgendaItem) => {
     try {
-      if (!isDbFallback) {
-        const supabase = createClient()
-        const result = await supabase
-          .from('agenda_items')
-          .update({ plan_date: null, plan_time: null })
-          .eq('id', item.id)
-          .select('id')
-          .single()
-        requireMutationData(result, 'Havuza aktarma işlemi doğrulanamadı.')
-      }
-      syncLocal(items.map((i) => (i.id === item.id ? { ...i, plan_date: null, plan_time: null } : i)))
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .update({ plan_date: null, plan_time: null })
+        .eq('id', item.id)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Havuza aktarma işlemi doğrulanamadı.')
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, plan_date: null, plan_time: null } : i)))
       toast.info(`📥 "${item.title}" tarihsiz görev havuzuna aktarıldı.`)
     } catch (err: any) {
       toast.error(err.message || 'Havuza aktarılamadı.')
@@ -805,39 +727,28 @@ function AgendaContent() {
     <div className="space-y-6">
       {/* Top PageHeader */}
       <PageHeader
-        title="Ajanda & Odak Masası"
-        description="Günlük niyetleriniz, proje odak bloklarınız ve canlı çalışma sayacınız"
+        title="Ajanda & Hedefler"
+        description="Aylık planlama, görev havuzu, odak sayacı ve somut yıllık hedefler"
         actions={
-          <Button
-            onClick={() => {
-              if (viewMode === 'backlog') {
-                setModalIsUndated(true)
-              } else {
-                setModalIsUndated(false)
-                setModalDate(selectedDate)
-              }
-              setIsModalOpen(true)
-            }}
-            className="gap-2 shadow-sm min-h-[36px] text-xs font-semibold"
-          >
-            <Plus className="h-4 w-4" />
-            Yeni Madde Ekle
-          </Button>
+          viewMode !== 'goals' ? (
+            <Button
+              onClick={() => {
+                if (viewMode === 'backlog') {
+                  setModalIsUndated(true)
+                } else {
+                  setModalIsUndated(false)
+                  setModalDate(selectedDate)
+                }
+                setIsModalOpen(true)
+              }}
+              className="gap-2 shadow-sm min-h-[36px] text-xs font-semibold"
+            >
+              <Plus className="h-4 w-4" />
+              Yeni Madde Ekle
+            </Button>
+          ) : undefined
         }
       />
-
-      {isDbFallback && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-semibold text-amber-300">Yerel Mod Aktif (Supabase Tablosu Henüz Oluşturulmadı)</p>
-            <p className="text-xs text-amber-200/80 leading-relaxed">
-              Ajanda maddeleriniz ve sayaç süreleriniz tarayıcınızın yerel hafızasında saklanıyor. Tüm özellikler eksiksiz çalışmaktadır.
-              Bulut senkronizasyonu için Supabase SQL Editor&apos;de <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300 font-mono">011_create_agenda_items.sql</code> migrasyonunu çalıştırmanız yeterlidir.
-            </p>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================================= */}
       {/* 🎯 HERO: AKTİF ÇALIŞMA SAYACI (TIMER DESK)                                */}
@@ -964,31 +875,10 @@ function AgendaContent() {
       )}
 
       {/* ========================================================================= */}
-      {/* 🧭 VIEW MODE SWITCHER (GÜNLÜK TEZGÂH / AYLIK TAKVİM)                       */}
+      {/* 🧭 VIEW MODE SWITCHER (AYLIK TAKVİM / GÜNLÜK / HAVUZ / YILLIK HEDEFLER)   */}
       {/* ========================================================================= */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
-        <div className="flex items-center rounded-xl border border-border bg-card p-1 shadow-xs w-fit">
-          <button
-            type="button"
-            onClick={() => setViewMode('daily')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-              viewMode === 'daily'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-            }`}
-          >
-            <FolderKanban className="h-3.5 w-3.5" />
-            <span>Günlük Tezgâh</span>
-            {dayItems.length > 0 && (
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                  viewMode === 'daily' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
-                }`}
-              >
-                {dayItems.length}
-              </span>
-            )}
-          </button>
+        <div className="flex items-center flex-wrap rounded-xl border border-border bg-card p-1 shadow-xs w-fit">
           <button
             type="button"
             onClick={() => {
@@ -1019,6 +909,27 @@ function AgendaContent() {
           </button>
           <button
             type="button"
+            onClick={() => setViewMode('daily')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              viewMode === 'daily'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            }`}
+          >
+            <FolderKanban className="h-3.5 w-3.5" />
+            <span>Günlük Odak</span>
+            {dayItems.length > 0 && (
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  viewMode === 'daily' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {dayItems.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('backlog')}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               viewMode === 'backlog'
@@ -1035,6 +946,27 @@ function AgendaContent() {
                 }`}
               >
                 {undatedItems.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('goals')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              viewMode === 'goals'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+            }`}
+          >
+            <Target className="h-3.5 w-3.5" />
+            <span>Yıllık Hedefler</span>
+            {yearlyGoals.length > 0 && (
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  viewMode === 'goals' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
+                }`}
+              >
+                {yearlyGoals.length}
               </span>
             )}
           </button>
@@ -1055,22 +987,28 @@ function AgendaContent() {
                 {undatedItems.length} Madde
               </Badge>
             </div>
+          ) : viewMode === 'goals' ? (
+            <div className="flex items-center gap-2">
+              <span>Somut Yıllık Hedefler</span>
+            </div>
           ) : (
             <div className="flex items-center gap-3">
-              <span className="hidden sm:inline">İpucu: Günlere tıklayarak doğrudan tezgâha geçebilirsiniz</span>
+              <span className="hidden sm:inline">İpucu: Günlere tıklayarak doğrudan odak görünümüne geçebilirsiniz</span>
               <button
                 type="button"
                 onClick={() => setViewMode('daily')}
                 className="font-mono text-primary hover:underline flex items-center gap-1 font-semibold"
               >
-                {selectedDate} Tezgâhına Dön <ExternalLink className="h-3 w-3" />
+                {selectedDate} Odağına Geç <ExternalLink className="h-3 w-3" />
               </button>
             </div>
           )}
         </div>
       </div>
 
-      {viewMode === 'calendar' ? (
+      {viewMode === 'goals' ? (
+        <YearlyGoalsView goals={yearlyGoals} projects={projects} onRefresh={loadData} />
+      ) : viewMode === 'calendar' ? (
         <Card className="border-border/80 bg-card/60 backdrop-blur-xs shadow-md overflow-hidden">
           <CardHeader className="p-4 sm:p-5 pb-4 border-b border-border/40">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">

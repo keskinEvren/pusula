@@ -79,6 +79,86 @@ export interface Database {
         }
         Relationships: []
       }
+      account_balance_snapshots: {
+        Row: {
+          id: string
+          user_id: string
+          account_id: string
+          import_id: string
+          observed_on: string
+          observed_balance: number
+          applied: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          account_id: string
+          import_id: string
+          observed_on: string
+          observed_balance: number
+          applied?: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          account_id?: string
+          import_id?: string
+          observed_on?: string
+          observed_balance?: number
+          applied?: boolean
+        }
+        Relationships: []
+      }
+      financial_effects: {
+        Row: {
+          id: string
+          user_id: string
+          import_id: string
+          transaction_id: string | null
+          entity_type: 'account' | 'card' | 'debt'
+          entity_id: string
+          metric:
+            | 'balance'
+            | 'current_debt'
+            | 'statement_debt'
+            | 'minimum_payment'
+            | 'interest_fees'
+            | 'remaining'
+            | 'past_payments'
+          delta: number
+          status: 'APPLIED' | 'REVERSED'
+          reversed_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          import_id: string
+          transaction_id?: string | null
+          entity_type: 'account' | 'card' | 'debt'
+          entity_id: string
+          metric:
+            | 'balance'
+            | 'current_debt'
+            | 'statement_debt'
+            | 'minimum_payment'
+            | 'interest_fees'
+            | 'remaining'
+            | 'past_payments'
+          delta: number
+          status?: 'APPLIED' | 'REVERSED'
+          reversed_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          transaction_id?: string | null
+          status?: 'APPLIED' | 'REVERSED'
+          reversed_at?: string | null
+        }
+        Relationships: []
+      }
       projects: {
         Row: {
           id: string
@@ -823,6 +903,60 @@ export interface Database {
         }
         Relationships: []
       }
+      yearly_goals: {
+        Row: {
+          id: string
+          user_id: string
+          year: number
+          title: string
+          category: 'Finans' | 'İş & Ürün' | 'Sağlık' | 'Kişisel' | 'Öğrenme'
+          quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
+          target_value: number
+          current_value: number
+          unit: string
+          status: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
+          project_id: string | null
+          note: string | null
+          sort_order: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          year: number
+          title: string
+          category?: 'Finans' | 'İş & Ürün' | 'Sağlık' | 'Kişisel' | 'Öğrenme'
+          quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
+          target_value?: number
+          current_value?: number
+          unit?: string
+          status?: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
+          project_id?: string | null
+          note?: string | null
+          sort_order?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          year?: number
+          title?: string
+          category?: 'Finans' | 'İş & Ürün' | 'Sağlık' | 'Kişisel' | 'Öğrenme'
+          quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
+          target_value?: number
+          current_value?: number
+          unit?: string
+          status?: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
+          project_id?: string | null
+          note?: string | null
+          sort_order?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       incomes: {
         Row: {
           id: string
@@ -1092,6 +1226,7 @@ export interface Database {
           p_date: string
           p_description?: string | null
           p_account_id?: string | null
+          p_entity_scope?: EntityScope | null
         }
         Returns: Json
       }
@@ -1114,6 +1249,10 @@ export interface Database {
         Returns: Json
       }
       fn_restore_vault_replace_atomic: {
+        Args: { p_data: Json }
+        Returns: Json
+      }
+      fn_merge_vault_import_ledger_atomic: {
         Args: { p_data: Json }
         Returns: Json
       }
@@ -1147,6 +1286,9 @@ export type JournalEntry = Database['public']['Tables']['journal_entries']['Row'
 export type AgendaItem = Database['public']['Tables']['agenda_items']['Row']
 export type AgendaItemInsert = Database['public']['Tables']['agenda_items']['Insert']
 export type AgendaItemUpdate = Database['public']['Tables']['agenda_items']['Update']
+export type YearlyGoal = Database['public']['Tables']['yearly_goals']['Row']
+export type YearlyGoalInsert = Database['public']['Tables']['yearly_goals']['Insert']
+export type YearlyGoalUpdate = Database['public']['Tables']['yearly_goals']['Update']
 export type Income = Database['public']['Tables']['incomes']['Row']
 export type IncomeInsert = Database['public']['Tables']['incomes']['Insert']
 export type IncomeUpdate = Database['public']['Tables']['incomes']['Update']
@@ -1156,4 +1298,6 @@ export type DebtInstallmentUpdate = Database['public']['Tables']['debt_installme
 export type McpApiToken = Database['public']['Tables']['mcp_api_tokens']['Row']
 export type McpAuditLog = Database['public']['Tables']['mcp_audit_logs']['Row']
 export type McpUserSettings = Database['public']['Tables']['mcp_user_settings']['Row']
+export type AccountBalanceSnapshot = Database['public']['Tables']['account_balance_snapshots']['Row']
+export type FinancialEffect = Database['public']['Tables']['financial_effects']['Row']
 

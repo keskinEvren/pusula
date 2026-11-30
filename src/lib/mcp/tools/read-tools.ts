@@ -12,6 +12,37 @@ import { withMcpAudit } from '../audit'
 import { getTodayIstanbulYmd } from '../finance-guardrails'
 import { mcpErr, mcpOk, type McpAuthContext } from '../types'
 
+interface DebtSummaryCandidate {
+  id: string
+  type: string
+  person_or_entity: string
+  remaining: number
+  currency?: string | null
+  status: string
+  entity_scope?: string | null
+}
+
+function extractUnconvertedForeignDebts(debts: DebtSummaryCandidate[]) {
+  return debts
+    .filter(
+      (d) =>
+        d.status !== 'Kapatıldı' &&
+        Number(d.remaining || 0) > 0 &&
+        (d.currency || 'TRY') !== 'TRY'
+    )
+    .map((d) => ({
+      id: d.id,
+      type: d.type,
+      person_or_entity: d.person_or_entity,
+      remaining: d.remaining,
+      currency: d.currency,
+      entity_scope: d.entity_scope ?? 'personal',
+    }))
+}
+
+const FOREIGN_DEBTS_WARNING =
+  'Döviz/altın cinsinden açık borç veya alacaklar canlı kur çevirimi olmadan ham tutar üzerinden özetlenmiştir; TRY karşılıklarını ayrı değerlendirin.'
+
 async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVaultData> {
   const uid = ctx.userId
   const [
@@ -65,11 +96,14 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     merchant_mappings: mappingsRes.data || [],
     investments: investmentsRes.data || [],
     projects: projectsRes.data || [],
+    yearly_goals: [],
     agenda_items: agendaRes.data || [],
     routines: routinesRes.data || [],
     routine_logs: routineLogsRes.data || [],
     journal_entries: journalRes.data || [],
     statement_imports: [],
+    account_balance_snapshots: [],
+    financial_effects: [],
   }
 }
 
@@ -166,6 +200,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
         const investments = investmentsRes.data || []
         const scopedNetWorth = calculateScopedNetWorth(accounts, debts, cards, investments)
         const netWorth = scopedNetWorth.all
+        const unconvertedForeignDebts = extractUnconvertedForeignDebts(debts)
 
         const routineLogsMap = new Map((logsRes.data || []).map((l) => [l.routine_id, l.status]))
         const routines = (routinesRes.data || []).map((r) => ({
@@ -205,6 +240,12 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
               debt_installments: installmentsRes.data || [],
             },
             active_projects: projectsRes.data || [],
+            ...(unconvertedForeignDebts.length > 0
+              ? {
+                  foreign_currency_debts_note: FOREIGN_DEBTS_WARNING,
+                  unconverted_foreign_debts: unconvertedForeignDebts,
+                }
+              : {}),
           }),
         }
       })
@@ -448,6 +489,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           const cards = cardsRes.data || []
           const debts = debtsRes.data || []
           const investments = investmentsRes.data || []
+          const unconvertedForeignDebts = extractUnconvertedForeignDebts(debts)
 
           return {
             result: mcpOk({
@@ -460,6 +502,12 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
               subscriptions: subsRes.data || [],
               incomes: incomesRes.data || [],
               investments,
+              ...(unconvertedForeignDebts.length > 0
+                ? {
+                    foreign_currency_debts_note: FOREIGN_DEBTS_WARNING,
+                    unconverted_foreign_debts: unconvertedForeignDebts,
+                  }
+                : {}),
             }),
           }
         }

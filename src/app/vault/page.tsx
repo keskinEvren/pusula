@@ -183,11 +183,14 @@ function VaultPageContent() {
           maps,
           invs,
           projs,
+          yearlyGoals,
           agenda,
           routines,
           rLogs,
           journals,
           imports,
+          balanceSnapshots,
+          financialEffects,
         ] = await Promise.all([
           fetchAllRows(supabase, 'accounts'),
           fetchAllRows(supabase, 'credit_cards'),
@@ -200,11 +203,14 @@ function VaultPageContent() {
           fetchAllRows(supabase, 'merchant_mappings'),
           fetchAllRows(supabase, 'investments'),
           fetchAllRows(supabase, 'projects'),
+          fetchAllRows(supabase, 'yearly_goals').catch(() => []),
           fetchAllRows(supabase, 'agenda_items'),
           fetchAllRows(supabase, 'routines'),
           fetchAllRows(supabase, 'routine_logs'),
           fetchAllRows(supabase, 'journal_entries'),
           fetchAllRows(supabase, 'statement_imports'),
+          fetchAllRows(supabase, 'account_balance_snapshots'),
+          fetchAllRows(supabase, 'financial_effects'),
         ])
 
         if (accs) data.accounts = accs
@@ -218,8 +224,11 @@ function VaultPageContent() {
         if (maps) data.merchant_mappings = maps
         if (invs) data.investments = invs
         if (projs) data.projects = projs
+        if (yearlyGoals) data.yearly_goals = yearlyGoals
         if (agenda) data.agenda_items = agenda
         if (imports) data.statement_imports = imports
+        if (balanceSnapshots) data.account_balance_snapshots = balanceSnapshots
+        if (financialEffects) data.financial_effects = financialEffects
 
         if (agenda && agenda.length > 0) data.agenda_items = agenda
         else {
@@ -420,12 +429,34 @@ function VaultPageContent() {
         await upsertInChunks(supabase, 'debt_installments', finalData.debt_installments)
         await upsertInChunks(supabase, 'subscriptions', finalData.subscriptions)
         await upsertInChunks(supabase, 'incomes', finalData.incomes)
+        await upsertInChunks(supabase, 'yearly_goals', finalData.yearly_goals)
         await upsertInChunks(supabase, 'agenda_items', finalData.agenda_items)
 
         setRestoreProgress('İşlem ve hareket kayıtları geri yükleniyor (Seviye 3)...')
         await upsertInChunks(supabase, 'card_statements', finalData.card_statements)
         await upsertInChunks(supabase, 'routine_logs', finalData.routine_logs)
         await upsertInChunks(supabase, 'transactions', finalData.transactions)
+
+        if (
+          finalData.account_balance_snapshots.length > 0 ||
+          finalData.financial_effects.length > 0
+        ) {
+          setRestoreProgress('Ekstre defteri ve bakiye görüntüleri birleştiriliyor (Seviye 4)...')
+          const { data: ledgerRes, error: ledgerErr } = await supabase.rpc(
+            'fn_merge_vault_import_ledger_atomic',
+            {
+              p_data: {
+                account_balance_snapshots: finalData.account_balance_snapshots,
+                financial_effects: finalData.financial_effects,
+              } as any,
+            }
+          )
+          if (ledgerErr) throw ledgerErr
+          const ledgerPayload = ledgerRes as { success?: boolean; error?: string } | null
+          if (!ledgerPayload?.success) {
+            throw new Error(ledgerPayload?.error || 'Ekstre defteri birleştirilemedi.')
+          }
+        }
       }
 
       // Yerel kopya yalnızca backend tüm işi doğruladıktan sonra güncellenir.

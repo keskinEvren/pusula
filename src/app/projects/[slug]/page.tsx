@@ -5,14 +5,11 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft,
-  FolderKanban,
   CalendarClock,
   Github,
   Globe,
-  AlertTriangle,
   FileText,
   Settings,
-  ExternalLink,
   Rocket,
   Briefcase,
   Building2,
@@ -24,19 +21,25 @@ import {
   TrendingUp,
   TrendingDown,
   Repeat,
+  Plus,
+  CheckCircle2,
+  Circle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { requireMutationData } from '@/lib/supabase/mutation'
 import { formatCurrency, formatDate, slugify, cn } from '@/lib/utils'
 import { calculateProjectFinanceSummary } from '@/lib/finance-engine'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Select } from '@/components/ui/select'
 import { Modal } from '@/components/ui/modal'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PageHeader } from '@/components/layout/page-header'
-import { MarkdownEditor } from '@/components/markdown'
 import { useToast } from '@/lib/toast-context'
 import { formatMinutesHours } from '@/lib/timer-context'
 import type { Project, AgendaItem, Transaction, Subscription, Income } from '@/types/database'
@@ -52,8 +55,9 @@ export default function ProjectDetailPage({
   const slug = resolvedParams.slug
 
   const [project, setProject] = useState<Project | null>(null)
-  const [markdownDoc, setMarkdownDoc] = useState<string>('')
-  const [savingDoc, setSavingDoc] = useState(false)
+  const [projectNotes, setProjectNotes] = useState<string>('')
+  const [isNotesOpen, setIsNotesOpen] = useState(false)
+  const [savingNotes, setSavingNotes] = useState(false)
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([])
   const [linkedTransactions, setLinkedTransactions] = useState<Transaction[]>([])
   const [linkedSubscriptions, setLinkedSubscriptions] = useState<Subscription[]>([])
@@ -66,6 +70,12 @@ export default function ProjectDetailPage({
   const [quickNextAction, setQuickNextAction] = useState('')
   const [quickSummary, setQuickSummary] = useState('')
   const [savingQuickMeta, setSavingQuickMeta] = useState(false)
+
+  // Inline task state
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const [newTaskDate, setNewTaskDate] = useState('')
+  const [addingTask, setAddingTask] = useState(false)
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null)
 
   // Project Edit Modal State
   const [isProjectEditModalOpen, setIsProjectEditModalOpen] = useState(false)
@@ -110,8 +120,7 @@ export default function ProjectDetailPage({
         setProject(pData)
         setQuickNextAction(pData.next_action || '')
         setQuickSummary(pData.summary || '')
-        const savedDraft = typeof window !== 'undefined' ? localStorage.getItem(`pusula_project_doc_${slug}`) : null
-        setMarkdownDoc(savedDraft !== null ? savedDraft : (pData.description || ''))
+        setProjectNotes(pData.description || '')
 
         const [agendaRes, txRes, subRes, incRes] = await Promise.all([
           supabase
@@ -138,29 +147,7 @@ export default function ProjectDetailPage({
         setLinkedTransactions(txRes.data || [])
         setLinkedSubscriptions(subRes.data || [])
         setLinkedIncomes(incRes.data || [])
-
-        const agendaData = agendaRes.data
-        if (agendaData && agendaData.length > 0) {
-          setAgendaItems(agendaData)
-        } else {
-          try {
-            const cached = localStorage.getItem('pusula_local_agenda_items')
-            if (cached) {
-              const allItems: any[] = JSON.parse(cached)
-              const matched = allItems
-                .filter((i: any) => i.project_id === pData.id)
-                .sort((a: any, b: any) => {
-                  if (a.plan_date && b.plan_date) {
-                    return b.plan_date.localeCompare(a.plan_date)
-                  }
-                  if (a.plan_date) return -1
-                  if (b.plan_date) return 1
-                  return (b.created_at || '').localeCompare(a.created_at || '')
-                })
-              setAgendaItems(matched)
-            }
-          } catch {}
-        }
+        setAgendaItems(agendaRes.data || [])
       }
     } catch (err) {
       console.error('Error loading project details:', err)
@@ -169,33 +156,108 @@ export default function ProjectDetailPage({
     }
   }
 
-  const handleMarkdownChange = (val: string) => {
-    setMarkdownDoc(val)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(`pusula_project_doc_${slug}`, val)
-    }
-  }
-
-  const handleSaveProjectDoc = async () => {
+  const handleSaveProjectNotes = async (e: React.FormEvent) => {
+    e.preventDefault()
     if (!project) return
-    setSavingDoc(true)
+    setSavingNotes(true)
     try {
       const supabase = createClient()
       const { error } = await supabase
         .from('projects')
-        .update({ description: markdownDoc })
+        .update({ description: projectNotes })
         .eq('id', project.id)
 
       if (error) throw error
-      setProject({ ...project, description: markdownDoc })
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem(`pusula_project_doc_${slug}`)
-      }
-      toast.success('Proje dokümantasyonu kaydedildi!')
+      setProject({ ...project, description: projectNotes })
+      toast.success('Proje notları kaydedildi!')
     } catch (err: any) {
-      toast.error(err.message || 'Doküman kaydedilemedi')
+      toast.error(err.message || 'Notlar kaydedilemedi')
     } finally {
-      setSavingDoc(false)
+      setSavingNotes(false)
+    }
+  }
+
+  const handleAddProjectTask = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!project || !newTaskTitle.trim()) return
+    setAddingTask(true)
+    try {
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('Oturum bulunamadı.')
+
+      const result = await supabase
+        .from('agenda_items')
+        .insert({
+          user_id: user.id,
+          title: newTaskTitle.trim(),
+          plan_date: newTaskDate || null,
+          project_id: project.id,
+          status: 'planned',
+          timer_mode: 'stopwatch',
+          duration_seconds: 0,
+          is_late_completed: false,
+        })
+        .select()
+        .single()
+
+      const created = requireMutationData(result, 'Görev eklenemedi.')
+      setAgendaItems((prev) => [created, ...prev])
+      setNewTaskTitle('')
+      setNewTaskDate('')
+      toast.success('Projeye görev eklendi!')
+    } catch (err: any) {
+      toast.error(err?.message || 'Görev eklenemedi.')
+    } finally {
+      setAddingTask(false)
+    }
+  }
+
+  const handleToggleTaskStatus = async (task: AgendaItem) => {
+    const nextStatus: AgendaItem['status'] = task.status === 'completed' ? 'planned' : 'completed'
+    const completedAt = nextStatus === 'completed' ? new Date().toISOString() : null
+    setBusyTaskId(task.id)
+    try {
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .update({ status: nextStatus, completed_at: completedAt })
+        .eq('id', task.id)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Görev durumu güncellenemedi.')
+      setAgendaItems((prev) =>
+        prev.map((item) =>
+          item.id === task.id ? { ...item, status: nextStatus, completed_at: completedAt } : item
+        )
+      )
+      if (nextStatus === 'completed') toast.success(`"${task.title}" tamamlandı!`)
+    } catch (err: any) {
+      toast.error(err?.message || 'Görev durumu güncellenemedi.')
+    } finally {
+      setBusyTaskId(null)
+    }
+  }
+
+  const handleDeleteProjectTask = async (taskId: string) => {
+    setBusyTaskId(taskId)
+    try {
+      const supabase = createClient()
+      const result = await supabase
+        .from('agenda_items')
+        .delete()
+        .eq('id', taskId)
+        .select('id')
+        .single()
+      requireMutationData(result, 'Görev silinemedi.')
+      setAgendaItems((prev) => prev.filter((item) => item.id !== taskId))
+      toast.success('Görev silindi.')
+    } catch (err: any) {
+      toast.error(err?.message || 'Görev silinemedi.')
+    } finally {
+      setBusyTaskId(null)
     }
   }
 
@@ -309,10 +371,6 @@ export default function ProjectDetailPage({
       const { error } = await supabase.from('projects').delete().eq('id', project.id)
       if (error) throw error
 
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem(`pusula_project_doc_${slug}`)
-      }
-
       toast.success(`"${project.name}" projesi başarıyla silindi.`)
       setIsDeleteConfirmOpen(false)
       setIsProjectEditModalOpen(false)
@@ -362,11 +420,14 @@ export default function ProjectDetailPage({
   const diffDays = Math.max(1, Math.ceil(Math.abs(Date.now() - new Date(project.created_at).getTime()) / (1000 * 60 * 60 * 24)))
   const timelineStr = diffDays < 30 ? `${diffDays} gündür aktif` : `${Math.floor(diffDays / 30)} ay ${diffDays % 30 > 0 ? `${diffDays % 30} gün` : ''}`
 
-  // Tracked focus time from Agenda
+  // Tracked focus time & sorted tasks
   const totalTrackedSeconds = agendaItems.reduce((acc, item) => acc + (item.duration_seconds || 0), 0)
+  const openTasks = agendaItems.filter((i) => i.status !== 'completed')
+  const completedTasks = agendaItems.filter((i) => i.status === 'completed')
+  const sortedTasks = [...openTasks, ...completedTasks]
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Project Header */}
       <PageHeader
         title={project.name}
@@ -429,7 +490,7 @@ export default function ProjectDetailPage({
             </span>
           </div>
         }
-        description="Proje genel bakışı, çalışma eforu ve teknik şartname dokümantasyonu"
+        description="Sıradaki adım, proje finansı, görev akışı ve kompakt notlar"
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Button
@@ -479,43 +540,57 @@ export default function ProjectDetailPage({
         }
       />
 
-      {/* Project Overview Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-        <div className="p-4 space-y-1">
-          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-            Aktif Çalışma Süresi
-          </p>
-          <div className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-            {formatMinutesHours(totalTrackedSeconds)}
+      {/* 1. Quick Next Action & Summary Strip */}
+      <form
+        onSubmit={handleSaveQuickMeta}
+        className="rounded-xl border border-primary/25 bg-card p-4 shadow-sm space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-primary uppercase tracking-wider">
+            <Target className="h-4 w-4" />
+            <span>Sıradaki Adım & Kısa Özet</span>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            {agendaItems.filter((i) => i.status === 'completed').length} tamamlanan odak seansı
-          </p>
+          <Button type="submit" size="sm" disabled={savingQuickMeta} className="h-7 text-xs gap-1.5 px-3">
+            <Check className="h-3.5 w-3.5" />
+            {savingQuickMeta ? 'Kaydediliyor...' : 'Kaydet'}
+          </Button>
         </div>
-
-
-
-        <div className="p-4 space-y-1">
-          <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-            Zaman Çizelgesi
-          </p>
-          <div className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-            {timelineStr}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label htmlFor="quick-next-action" className="text-[11px] font-medium text-muted-foreground">
+              Sıradaki Somut Adım
+            </label>
+            <Input
+              id="quick-next-action"
+              placeholder="Örn: Müşteri teklif PDF şablonunu tamamla"
+              value={quickNextAction}
+              onChange={(e) => setQuickNextAction(e.target.value)}
+              className="text-xs"
+            />
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Başlangıç: {formatDate(project.created_at)}
-          </p>
+          <div className="space-y-1">
+            <label htmlFor="quick-summary" className="text-[11px] font-medium text-muted-foreground">
+              Kısa Özet (1–2 cümle)
+            </label>
+            <Input
+              id="quick-summary"
+              placeholder="Örn: Kişisel finans ve günlük odak yönetim paneli"
+              value={quickSummary}
+              onChange={(e) => setQuickSummary(e.target.value)}
+              className="text-xs"
+            />
+          </div>
         </div>
-      </div>
+      </form>
 
-      {/* Proje Mini P&L (Sıfır Yan Etkili Atıf Özeti) */}
+      {/* 2. Proje Mini P&L (Sıfır Yan Etkili Atıf Özeti) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             Proje Mini P&amp;L (Atıf Özeti)
           </h2>
           <span className="text-[11px] text-muted-foreground">
-            {financeSummary.linkedCounts.subscriptions} abonelik • {financeSummary.linkedCounts.incomes} gelir kaynağı • {financeSummary.linkedCounts.transactions} hareket
+            {financeSummary.linkedCounts.subscriptions} sabit gider • {financeSummary.linkedCounts.incomes} gelir kaynağı • {financeSummary.linkedCounts.transactions} hareket
           </span>
         </div>
 
@@ -613,59 +688,22 @@ export default function ProjectDetailPage({
         </div>
       </div>
 
-      {/* Quick Next Action & Summary Strip */}
-      <form
-        onSubmit={handleSaveQuickMeta}
-        className="rounded-xl border border-primary/25 bg-card p-4 shadow-sm space-y-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-primary uppercase tracking-wider">
-            <Target className="h-4 w-4" />
-            <span>Sıradaki Adım & Kısa Özet (AI & Hızlı Görünüm)</span>
-          </div>
-          <Button type="submit" size="sm" disabled={savingQuickMeta} className="h-7 text-xs gap-1.5 px-3">
-            <Check className="h-3.5 w-3.5" />
-            {savingQuickMeta ? 'Kaydediliyor...' : 'Kaydet'}
-          </Button>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label htmlFor="quick-next-action" className="text-[11px] font-medium text-muted-foreground">
-              Sıradaki Somut Adım
-            </label>
-            <Input
-              id="quick-next-action"
-              placeholder="Örn: Müşteri teklif PDF şablonunu tamamla"
-              value={quickNextAction}
-              onChange={(e) => setQuickNextAction(e.target.value)}
-              className="text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="quick-summary" className="text-[11px] font-medium text-muted-foreground">
-              Kısa Özet (1–2 cümle)
-            </label>
-            <Input
-              id="quick-summary"
-              placeholder="Örn: Kişisel finans ve günlük odak yönetim paneli"
-              value={quickSummary}
-              onChange={(e) => setQuickSummary(e.target.value)}
-              className="text-xs"
-            />
-          </div>
-        </div>
-      </form>
-
-      {/* Work Effort & Focus Sessions Card */}
+      {/* 3. Proje Görevleri & Efor */}
       <Card className="border-border bg-card shadow-sm overflow-hidden">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-border/60">
           <div>
             <CardTitle className="text-base flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary" />
-              <span>Çalışma Eforu & Odak Seansları ({agendaItems.length})</span>
+              <span>Proje Görevleri &amp; Efor</span>
             </CardTitle>
-            <CardDescription>
-              Ajanda üzerinden bu projeye bağlanan canlı çalışma süreleri ve seans kayıtları
+            <CardDescription className="flex items-center gap-2 flex-wrap pt-0.5">
+              <span>{openTasks.length} açık</span>
+              <span>•</span>
+              <span>{completedTasks.length} tamamlandı</span>
+              <span>•</span>
+              <span className="font-mono text-foreground/80">
+                Toplam efor: {formatMinutesHours(totalTrackedSeconds)}
+              </span>
             </CardDescription>
           </div>
           <Link href="/agenda">
@@ -676,101 +714,156 @@ export default function ProjectDetailPage({
           </Link>
         </CardHeader>
         <CardContent className="p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-lg bg-muted/40 p-3 border border-border/40">
-              <div className="text-xs text-muted-foreground">Toplam Harcanan Süre</div>
-              <div className="text-xl font-bold font-mono text-foreground mt-1">
-                {formatMinutesHours(totalTrackedSeconds)}
-              </div>
-            </div>
-            <div className="rounded-lg bg-muted/40 p-3 border border-border/40">
-              <div className="text-xs text-muted-foreground">Tamamlanan Seans</div>
-              <div className="text-xl font-bold font-mono text-foreground mt-1">
-                {agendaItems.filter((i) => i.status === 'completed').length} adet
-              </div>
-            </div>
-            <div className="rounded-lg bg-muted/40 p-3 border border-border/40">
-              <div className="text-xs text-muted-foreground">Son Odak Tarihi</div>
-              <div className="text-sm font-semibold text-foreground mt-1.5">
-                {(() => {
-                  const lastDated = agendaItems.find((i) => Boolean(i.plan_date))
-                  if (lastDated && lastDated.plan_date) {
-                    return formatDate(lastDated.plan_date)
-                  }
-                  if (agendaItems.length > 0) {
-                    return 'Tarihsiz (Havuz)'
-                  }
-                  return 'Kayıt Yok'
-                })()}
-              </div>
-            </div>
-          </div>
+          {/* Inline Quick Task Add */}
+          <form onSubmit={handleAddProjectTask} className="flex flex-col sm:flex-row gap-2">
+            <Input
+              placeholder="Bu projeye hızlı görev ekle..."
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              className="text-xs flex-1"
+              aria-label="Yeni proje görevi"
+            />
+            <Input
+              type="date"
+              value={newTaskDate}
+              onChange={(e) => setNewTaskDate(e.target.value)}
+              className="text-xs w-full sm:w-36 font-mono"
+              title="Opsiyonel tarih (boş bırakılırsa görev havuzuna gider)"
+              aria-label="Görev tarihi"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={addingTask || !newTaskTitle.trim()}
+              className="gap-1.5 text-xs shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {addingTask ? 'Ekleniyor...' : 'Görev Ekle'}
+            </Button>
+          </form>
 
-          {/* Recent sessions list */}
-          {agendaItems.length > 0 ? (
-            <div className="space-y-1.5 pt-1">
-              <div className="text-xs font-semibold text-foreground">Son Seanslar</div>
-              <div className="divide-y divide-border/40 rounded-lg border border-border/40 overflow-hidden bg-card/40">
-                {agendaItems.slice(0, 5).map((session) => (
-                  <div key={session.id} className="p-2.5 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
+          {/* Task List */}
+          {sortedTasks.length > 0 ? (
+            <div className="divide-y divide-border/40 rounded-lg border border-border/50 overflow-hidden bg-card/40">
+              {sortedTasks.map((task) => {
+                const isDone = task.status === 'completed'
+                const isBusy = busyTaskId === task.id
+                return (
+                  <div
+                    key={task.id}
+                    className="p-2.5 flex items-center justify-between gap-2 text-xs hover:bg-muted/30 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleTaskStatus(task)}
+                        className={cn(
+                          'shrink-0 transition-colors',
+                          isDone ? 'text-emerald-400 hover:text-emerald-300' : 'text-muted-foreground hover:text-primary'
+                        )}
+                        aria-label={isDone ? `${task.title} görevini geri al` : `${task.title} görevini tamamla`}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <Circle className="h-4 w-4" />
+                        )}
+                      </button>
                       <span
-                        className={`h-2 w-2 rounded-full shrink-0 ${
-                          session.status === 'completed' ? 'bg-emerald-500' : 'bg-primary'
-                        }`}
-                      />
-                      <span className="font-medium text-foreground truncate max-w-[240px] sm:max-w-md">
-                        {session.title}
+                        className={cn(
+                          'font-medium truncate',
+                          isDone ? 'line-through text-muted-foreground' : 'text-foreground'
+                        )}
+                      >
+                        {task.title}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0 font-mono text-muted-foreground">
-                      <span>{session.plan_date ? formatDate(session.plan_date) : 'Tarihsiz'}</span>
-                      {session.duration_seconds > 0 && (
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {task.plan_date ? formatDate(task.plan_date) : 'Havuz'}
+                      </span>
+                      {task.duration_seconds > 0 && (
                         <Badge variant="primary" className="text-[10px] px-1.5 py-0 font-mono">
-                          {formatMinutesHours(session.duration_seconds)}
+                          {formatMinutesHours(task.duration_seconds)}
                         </Badge>
                       )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={isBusy}
+                        onClick={() => handleDeleteProjectTask(task.id)}
+                        className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                        aria-label={`${task.title} görevini sil`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
                     </div>
                   </div>
-                ))}
-              </div>
+                )
+              })}
             </div>
           ) : (
             <div className="p-4 text-center text-xs text-muted-foreground/70 italic border border-dashed border-border/50 rounded-lg">
-              Bu proje için henüz Ajanda üzerinden çalışma seansı kaydedilmedi.
+              Bu projeye bağlı görev yok. Yukarıdan hemen ekleyebilirsiniz.
             </div>
           )}
         </CardContent>
       </Card>
 
-      {/* Project Markdown Spec & Documentation Workspace */}
+      {/* 4. Kompakt Proje Notları (Açılır-Kapanır) */}
       <Card className="border-border bg-card shadow-sm overflow-hidden">
-        <CardHeader className="pb-3 border-b border-border/60">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <CardTitle className="text-base flex items-center gap-2">
-                <FileText className="h-4 w-4 text-primary" />
-                Dokümantasyon & Teknik Şartname (Spec)
-              </CardTitle>
-              <CardDescription>
-                Bu projenin mimarisi, gereksinimleri, API notları ve geliştirme şartnamesi
-              </CardDescription>
+        <button
+          type="button"
+          onClick={() => setIsNotesOpen((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-muted/20 transition-colors"
+          aria-expanded={isNotesOpen}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <FileText className="h-4 w-4 text-primary shrink-0" />
+              <span>Proje Notları</span>
+              {projectNotes.trim() && (
+                <Badge variant="outline" className="text-[10px] font-mono">
+                  {projectNotes.trim().length} karakter
+                </Badge>
+              )}
             </div>
+            {!isNotesOpen && (
+              <p className="text-xs text-muted-foreground line-clamp-2">
+                {projectNotes.trim()
+                  ? projectNotes.trim()
+                  : 'Henüz not eklenmedi — açmak ve düzenlemek için tıklayın.'}
+              </p>
+            )}
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <MarkdownEditor
-            value={markdownDoc}
-            onChange={handleMarkdownChange}
-            onSave={handleSaveProjectDoc}
-            docName={`${slug}-sartname`}
-            title={`${project.name} Şartname & Dokümantasyon`}
-            placeholder="Proje mimarisi, veritabanı şeması, yapılacaklar listesi veya API gereksinimlerini buraya yazın ya da .md dosyası sürükleyip bırakın..."
-            minHeight="380px"
-            defaultMode="preview"
-            className="border-0 rounded-none shadow-none"
-          />
-        </CardContent>
+          {isNotesOpen ? (
+            <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+          )}
+        </button>
+
+        {isNotesOpen && (
+          <form onSubmit={handleSaveProjectNotes} className="p-4 pt-0 space-y-3 border-t border-border/40">
+            <Textarea
+              rows={7}
+              value={projectNotes}
+              onChange={(e) => setProjectNotes(e.target.value)}
+              placeholder="Kısa teknik notlar, önemli linkler veya hatırlatmalar..."
+              className="text-xs min-h-[160px] mt-3"
+              aria-label="Proje notları"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <Button type="submit" size="sm" disabled={savingNotes} className="gap-1.5 text-xs">
+                <Check className="h-3.5 w-3.5" />
+                {savingNotes ? 'Kaydediliyor...' : 'Notu Kaydet'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Card>
 
 

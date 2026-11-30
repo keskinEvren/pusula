@@ -914,6 +914,278 @@ describe('isolated PostgreSQL migrations, RLS and financial integrity', () => {
       { currency: 'TRY' },
     ])
   })
+
+  it('migration 040: FIFO RPC yalnızca TRY ve eşleşen entity_scope kayıtlarını düşer, döviz ve diğer scope kayıtlarını korur', async () => {
+    await asUser(userA)
+
+    const usdDebtId = '40404040-0001-4000-8000-000000000001'
+    const personalTryId = '40404040-0002-4000-8000-000000000002'
+    const startupTryId = '40404040-0003-4000-8000-000000000003'
+
+    await db.query(
+      `insert into public.debts (
+        id, user_id, type, person_or_entity, category, description,
+        currency, entity_scope, principal, past_payments, remaining, status, created_at
+      ) values
+        ($1, $4, 'Alacak', 'Atlas Ltd', 'Proje', 'Eski USD', 'USD', 'startup', 500, 0, 500, 'Açık', '2026-10-01T00:00:00Z'),
+        ($2, $4, 'Alacak', 'Atlas Ltd', 'Proje', 'Kişisel TRY', 'TRY', 'personal', 1000, 0, 1000, 'Açık', '2026-10-02T00:00:00Z'),
+        ($3, $4, 'Alacak', 'Atlas Ltd', 'Proje', 'Girişim TRY', 'TRY', 'startup', 800, 0, 800, 'Açık', '2026-10-03T00:00:00Z')`,
+      [usdDebtId, personalTryId, startupTryId, userA]
+    )
+
+    // 1. Invalid entity_scope must be rejected cleanly
+    const badScopeRes = await db.query<{ result: { success: boolean; error?: string } }>(
+      `select fn_record_entity_fifo_payment_atomic($1, 'Atlas Ltd', 'Tahsilat', 100, '2026-11-27', 'Bad scope', null, 'invalid') as result`,
+      [userA]
+    )
+    expect(badScopeRes.rows[0].result.success).toBe(false)
+
+    // 2. Startup scope payment exceeding startup TRY balance (800) must reject even though personal TRY + USD exist
+    const overflowStartupRes = await db.query<{ result: { success: boolean } }>(
+      `select fn_record_entity_fifo_payment_atomic($1, 'Atlas Ltd', 'Tahsilat', 900, '2026-11-27', 'Overflow startup', null, 'startup') as result`,
+      [userA]
+    )
+    expect(overflowStartupRes.rows[0].result.success).toBe(false)
+
+    // 3. Valid startup TRY FIFO payment only deducts startup TRY record; personal TRY and startup USD remain untouched
+    const okStartupRes = await db.query<{
+      result: { success: boolean; total_applied: number; allocations: Array<{ debt_id: string; deducted: number }> }
+    }>(
+      `select fn_record_entity_fifo_payment_atomic($1, 'Atlas Ltd', 'Tahsilat', 600, '2026-11-27', 'Startup FIFO', $2, 'startup') as result`,
+      [userA, source]
+    )
+    expect(okStartupRes.rows[0].result.success).toBe(true)
+    expect(okStartupRes.rows[0].result.total_applied).toBe(600)
+    expect(okStartupRes.rows[0].result.allocations).toHaveLength(1)
+    expect(okStartupRes.rows[0].result.allocations[0].debt_id).toBe(startupTryId)
+
+    expect((await db.query('select remaining, status from public.debts where id=$1', [usdDebtId])).rows).toEqual([
+      { remaining: '500.00', status: 'Açık' },
+    ])
+    expect((await db.query('select remaining, status from public.debts where id=$1', [personalTryId])).rows).toEqual([
+      { remaining: '1000.00', status: 'Açık' },
+    ])
+    expect((await db.query('select remaining, status from public.debts where id=$1', [startupTryId])).rows).toEqual([
+      { remaining: '200.00', status: 'Açık' },
+    ])
+  })
+
+  it('migration 041: Vault replace ve merge modları account_balance_snapshots, financial_effects ve rollback yeteneğini korur', async () => {
+    await asUser(userA)
+
+    // 1. Fresh bank account + import (closing_balance + 1 strong-fingerprinted transaction)
+    const bankAccId = '41414141-0000-4000-8000-000000000010'
+    await db.query(
+      `insert into public.accounts (id, user_id, name, type, balance) values ($1, $2, 'Faz 9 Vadesiz', 'vadesiz', 0)`,
+      [bankAccId, userA]
+    )
+
+    const importPayload = {
+      user_id: userA,
+      import_type: 'bank_account',
+      bank: 'Faz 9 Vadesiz',
+      account_id: bankAccId,
+      file_name: 'faz9-ekstre.pdf',
+      file_hash: 'hash-faz9-bank-1',
+      idempotency_key: 'idem-faz9-bank-1',
+      parser_version: 'v1',
+      summary_only: false,
+      observed_date: '2026-11-27',
+      closing_balance: 5432.1,
+      transactions: [
+        {
+          row_index: 0,
+          date: '2026-11-26',
+          direction: 'outflow',
+          type: 'Harcama',
+          description: 'Sunucu Faturası',
+          amount: 500,
+          analysis_group: 'İş',
+          source_fingerprint: 'strong-fp-faz9-1',
+          weak_fingerprint: 'weak-fp-faz9-1',
+          fingerprint_strength: 'strong',
+          duplicate_status: 'NEW',
+          classification_status: 'CONFIRMED',
+        },
+      ],
+    }
+
+    const impRes = await db.query<{ result: { success: boolean; import_id: string } }>(
+      'select fn_commit_statement_import_atomic($1::jsonb) as result',
+      [JSON.stringify(importPayload)]
+    )
+    expect(impRes.rows[0].result.success).toBe(true)
+    const createdImportId = impRes.rows[0].result.import_id
+
+    // 2. Export all 18 tables
+    const tablesToExport = [
+      'accounts',
+      'credit_cards',
+      'card_statements',
+      'transactions',
+      'debts',
+      'debt_installments',
+      'subscriptions',
+      'incomes',
+      'merchant_mappings',
+      'investments',
+      'projects',
+      'agenda_items',
+      'routines',
+      'routine_logs',
+      'journal_entries',
+      'statement_imports',
+      'account_balance_snapshots',
+      'financial_effects',
+    ] as const
+
+    const backup: Record<string, unknown[]> = {}
+    for (const tbl of tablesToExport) {
+      const res = await db.query(`select * from public.${tbl}`)
+      backup[tbl] = res.rows
+    }
+
+    const originalSnapshots = backup.account_balance_snapshots as Array<{ id: string; account_id: string; import_id: string }>
+    const originalEffects = backup.financial_effects as Array<{ id: string; import_id: string; status: string }>
+    expect(originalSnapshots.some((s) => s.import_id === createdImportId)).toBe(true)
+    expect(originalEffects.some((e) => e.import_id === createdImportId)).toBe(true)
+
+    const targetSnap = originalSnapshots.find((s) => s.import_id === createdImportId)!
+
+    // 3. Restore via fn_restore_vault_replace_atomic
+    const replaceRes = await db.query<{ result: { success: boolean; error?: string } }>(
+      'select fn_restore_vault_replace_atomic($1::jsonb) as result',
+      [JSON.stringify(backup)]
+    )
+    expect(replaceRes.rows[0].result).toEqual({ success: true })
+
+    expect(
+      (await db.query('select id from public.account_balance_snapshots where id=$1', [targetSnap.id])).rows
+    ).toEqual([{ id: targetSnap.id }])
+    // Strong fingerprint identity must also be rebuilt on restore
+    expect(
+      (await db.query(`select source_fingerprint from public.transaction_identities where source_fingerprint='strong-fp-faz9-1'`)).rows
+    ).toEqual([{ source_fingerprint: 'strong-fp-faz9-1' }])
+
+    // 4. Rollback restored statement_import must reverse account balance & mark financial_effects REVERSED
+    const rbRes = await db.query<{ result: { success: boolean; error?: string; deleted_transactions?: number } }>(
+      'select rollback_statement_import($1, $2) as result',
+      [createdImportId, userA]
+    )
+    expect(rbRes.rows[0].result.success).toBe(true)
+    expect(rbRes.rows[0].result.deleted_transactions).toBe(1)
+
+    expect(
+      (await db.query('select balance from public.accounts where id=$1', [bankAccId])).rows
+    ).toEqual([{ balance: '0.00' }])
+    expect(
+      (await db.query('select status from public.financial_effects where import_id=$1', [createdImportId])).rows
+    ).toEqual([{ status: 'REVERSED' }])
+
+    // 5. fn_merge_vault_import_ledger_atomic rejects foreign user_id
+    const foreignLedger = {
+      account_balance_snapshots: [],
+      financial_effects: [
+        {
+          id: '41414141-0001-4000-8000-000000000001',
+          user_id: userB,
+          import_id: createdImportId,
+          transaction_id: null,
+          entity_type: 'account',
+          entity_id: bankAccId,
+          metric: 'balance',
+          delta: 100,
+          status: 'APPLIED',
+          reversed_at: null,
+          created_at: '2026-11-27T00:00:00Z',
+        },
+      ],
+    }
+    const rejectMerge = await db.query<{ result: { success: boolean } }>(
+      'select fn_merge_vault_import_ledger_atomic($1::jsonb) as result',
+      [JSON.stringify(foreignLedger)]
+    )
+    expect(rejectMerge.rows[0].result.success).toBe(false)
+
+    // 6. fn_merge_vault_import_ledger_atomic restores APPLIED status and applied=true cleanly on merge
+    const validMerge = {
+      account_balance_snapshots: originalSnapshots.filter((s) => s.id === targetSnap.id),
+      financial_effects: originalEffects.filter((e) => e.import_id === createdImportId),
+    }
+    const okMerge = await db.query<{ result: { success: boolean; error?: string } }>(
+      'select fn_merge_vault_import_ledger_atomic($1::jsonb) as result',
+      [JSON.stringify(validMerge)]
+    )
+    expect(okMerge.rows[0].result).toEqual({ success: true })
+    expect(
+      (await db.query('select applied from public.account_balance_snapshots where id=$1', [targetSnap.id])).rows
+    ).toEqual([{ applied: true }])
+    expect(
+      (await db.query('select status from public.financial_effects where import_id=$1', [createdImportId])).rows
+    ).toEqual([{ status: 'APPLIED' }])
+  })
+
+  it('yearly_goals enforces RLS owner isolation and restores cleanly via fn_restore_vault_replace_atomic', async () => {
+    await asUser(userA)
+    const goalId = '52525252-0001-4000-8000-000000000001'
+    const projId = '52525252-0002-4000-8000-000000000002'
+
+    await db.query(
+      `insert into public.projects (id, user_id, slug, name, status) values ($1, $2, 'goal-proj', 'Goal Proj', 'Planlama')`,
+      [projId, userA]
+    )
+    await db.query(
+      `insert into public.yearly_goals (id, user_id, year, title, category, quarter, target_value, current_value, unit, status, project_id)
+       values ($1, $2, 2026, '2 Ürün Yayına Al', 'İş & Ürün', 'Q2', 2, 1, 'Adet', 'Aktif', $3)`,
+      [goalId, userA, projId]
+    )
+
+    // User B cannot see or insert into User A's yearly_goals
+    await asUser(userB)
+    expect((await db.query('select id from public.yearly_goals')).rows).toEqual([])
+    await expect(
+      db.query(
+        `insert into public.yearly_goals (user_id, year, title) values ($1, 2026, 'Forbidden Goal')`,
+        [userA]
+      )
+    ).rejects.toThrow(/row-level security/)
+
+    // User A backup + replace restore preserves yearly_goals and handles orphan project_id safely
+    await asUser(userA)
+    const backup = {
+      accounts: (await db.query('select * from public.accounts where user_id=$1', [userA])).rows,
+      credit_cards: [],
+      card_statements: [],
+      transactions: [],
+      debts: [],
+      debt_installments: [],
+      subscriptions: [],
+      incomes: [],
+      merchant_mappings: [],
+      investments: [],
+      projects: (await db.query('select * from public.projects where user_id=$1', [userA])).rows,
+      yearly_goals: (await db.query('select * from public.yearly_goals where user_id=$1', [userA])).rows,
+      agenda_items: [],
+      routines: [],
+      routine_logs: [],
+      journal_entries: [],
+      statement_imports: [],
+      account_balance_snapshots: [],
+      financial_effects: [],
+    }
+
+    const res = await db.query<{ result: { success: boolean; error?: string } }>(
+      'select fn_restore_vault_replace_atomic($1::jsonb) as result',
+      [JSON.stringify(backup)]
+    )
+    expect(res.rows[0].result).toEqual({ success: true })
+
+    const restored = await db.query<{ id: string; title: string; current_value: string }>(
+      'select id, title, current_value from public.yearly_goals where id=$1',
+      [goalId]
+    )
+    expect(restored.rows).toEqual([{ id: goalId, title: '2 Ürün Yayına Al', current_value: '1.00' }])
+  })
 })
 
 

@@ -121,11 +121,14 @@ describe('vault-engine', () => {
   })
 
   describe('Constants', () => {
-    it('EMPTY_VAULT_DATA 16 tablonun tümüne sahiptir (incomes dahil)', () => {
+    it('EMPTY_VAULT_DATA 19 tablonun tümüne sahiptir (yearly_goals, incomes, snapshots ve effects dahil)', () => {
       const keys = Object.keys(EMPTY_VAULT_DATA)
-      expect(keys.length).toBe(16)
+      expect(keys.length).toBe(19)
+      expect(keys).toContain('yearly_goals')
       expect(keys).toContain('incomes')
       expect(keys).toContain('debt_installments')
+      expect(keys).toContain('account_balance_snapshots')
+      expect(keys).toContain('financial_effects')
     })
 
     it('VAULT_TABLE_LABELS tüm tablolar için tanımlanmıştır', () => {
@@ -135,6 +138,24 @@ describe('vault-engine', () => {
       keys.forEach(key => {
         expect(labelKeys).toContain(key)
       })
+    })
+
+    it('Faz 9 öncesi 16 tablolu yedekleri yearly_goals, account_balance_snapshots ve financial_effects için [] ile normalize eder', () => {
+      const legacyPayload = {
+        manifest: {
+          version: '1.0.0',
+          app: 'Pusula Life OS',
+          exported_at: '2026-11-26T00:00:00Z',
+        },
+        data: {
+          accounts: [{ id: 'a1' }],
+        },
+      }
+      const res = validateVaultPayload(legacyPayload)
+      expect(res.isValid).toBe(true)
+      expect(res.payload?.data.yearly_goals).toEqual([])
+      expect(res.payload?.data.account_balance_snapshots).toEqual([])
+      expect(res.payload?.data.financial_effects).toEqual([])
     })
   })
 })
