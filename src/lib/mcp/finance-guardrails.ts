@@ -195,6 +195,7 @@ export async function invokeAtomicRpc(
         p_type: args.type as 'Borç Ödemesi' | 'Tahsilat',
         p_person_or_entity: String(args.person_or_entity),
         p_account_id: (args.account_id as string | null) ?? null,
+        p_entity_scope: (args.entity_scope as 'personal' | 'startup' | 'shared' | null) ?? null,
       })
       break
   }

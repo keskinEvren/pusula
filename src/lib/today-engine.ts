@@ -165,9 +165,9 @@ export function buildTodaySnapshot({
     .filter((p) => isWorkbenchProjectStatus(p.status))
     .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
 
-  // 4. Today's Journal Entry (most recently updated matching entry_date)
+  // 4. Today's Journal Entry (most recently updated daily note, excluding weekly_retro)
   const matchingJournals = journalEntries
-    .filter((j) => j.entry_date === todayStr)
+    .filter((j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro')
     .sort((a, b) => (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || ''))
   const todayJournal = matchingJournals[0] ?? null
 

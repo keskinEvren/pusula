@@ -1,5 +1,5 @@
 import type { Debt, DebtInstallment } from '@/types/database'
-import { convertDebtAmountToTry } from '@/lib/finance-engine'
+import { convertDebtAmountToTry, type EntityScopeFilter } from '@/lib/finance-engine'
 import { formatLocalDateInput } from '@/lib/utils'
 
 export interface InstallmentDraft {
@@ -492,7 +492,8 @@ export function previewFifoAllocation(
   items: Debt[],
   entityName: string,
   paymentType: 'Tahsilat' | 'Borç Ödemesi',
-  amount: number
+  amount: number,
+  entityScope?: EntityScopeFilter
 ): {
   allocations: FifoPreviewAllocation[]
   totalAllocated: number
@@ -507,6 +508,8 @@ export function previewFifoAllocation(
         d.type === targetType &&
         d.status === 'Açık' &&
         Number(d.remaining || 0) > 0 &&
+        (!d.currency || d.currency === 'TRY') &&
+        (!entityScope || entityScope === 'all' || (d.entity_scope || 'personal') === entityScope) &&
         (d.person_or_entity || '').trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ') === cleanEntity
     )
     .sort((a, b) => {

@@ -1,3 +1,5 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   authenticateMcpRequest,
@@ -7,6 +9,7 @@ import {
   resetMcpRateLimitForTests,
 } from '@/lib/mcp/auth'
 import { validateFinanceAmount, validateFinanceDate } from '@/lib/mcp/finance-guardrails'
+import { createPusulaMcpServer } from '@/lib/mcp/server'
 import type { McpAuthContext } from '@/lib/mcp/types'
 
 const { createAdminClientMock } = vi.hoisted(() => ({
@@ -24,14 +27,21 @@ function buildMockAdminSupabase(options: {
   accounts?: Array<Record<string, unknown>>
   cards?: Array<Record<string, unknown>>
   rpcResult?: Record<string, unknown>
+  debtRow?: Record<string, unknown>
+  installmentInsertError?: string
 }) {
   const insertedAudits: Array<Record<string, unknown>> = []
   const insertedProjects: Array<Record<string, unknown>> = []
   const insertedIdempotency: Array<Record<string, unknown>> = []
+  const insertedDebts: Array<Record<string, unknown>> = []
+  const insertedInstallments: Array<Record<string, unknown>> = []
+  const deletedRows: Array<{ table: string; filters: Record<string, unknown> }> = []
   let rpcCalls = 0
 
   function makeQueryBuilder(table: string) {
     const filters: Record<string, unknown> = {}
+    let deleting = false
+    let debtUpdate: Record<string, unknown> | undefined
     const builder: any = {
       select: () => builder,
       eq: (col: string, val: unknown) => {
@@ -44,9 +54,20 @@ function buildMockAdminSupabase(options: {
       lte: () => builder,
       order: () => builder,
       limit: () => builder,
-      insert: (row: Record<string, unknown>) => {
+      insert: (row: Record<string, unknown> | Record<string, unknown>[]) => {
+        if (Array.isArray(row)) {
+          if (table !== 'debt_installments') throw new Error(`Unexpected bulk insert into ${table}`)
+          return {
+            select: async () => {
+              if (options.installmentInsertError) return { data: null, error: { message: options.installmentInsertError } }
+              insertedInstallments.push(...row)
+              return { data: row, error: null }
+            },
+          }
+        }
         if (table === 'mcp_audit_logs') insertedAudits.push(row)
         if (table === 'projects') insertedProjects.push(row)
+        if (table === 'debts') insertedDebts.push(row)
         return {
           select: () => ({
             single: async () => ({
@@ -61,11 +82,29 @@ function buildMockAdminSupabase(options: {
         if (table === 'mcp_idempotency_keys') insertedIdempotency.push(row)
         return Promise.resolve({ data: row, error: null })
       },
-      update: () => builder,
+      update: (row: Record<string, unknown>) => {
+        if (table === 'debts') debtUpdate = row
+        return builder
+      },
+      delete: () => {
+        deleting = true
+        return builder
+      },
+      single: async () => {
+        const debt = insertedDebts[0]
+        if (table === 'debts' && debtUpdate && filters.id === 'new-id-1' && filters.user_id === debt?.user_id) {
+          return { data: { id: filters.id, ...debt, ...debtUpdate }, error: null }
+        }
+        throw new Error(`Unexpected single row query for ${table}`)
+      },
       maybeSingle: async () => {
         if (table === 'mcp_api_tokens') return { data: options.tokenRow ?? null, error: null }
         if (table === 'mcp_user_settings') return { data: options.settingsRow ?? null, error: null }
         if (table === 'mcp_idempotency_keys') return { data: options.idempotencyRow ?? null, error: null }
+        if (table === 'debts') {
+          const row = options.debtRow
+          return { data: row && row.id === filters.id && row.user_id === filters.user_id ? row : null, error: null }
+        }
         if (table === 'accounts') {
           const match = (options.accounts || []).find((a) => a.id === filters.id)
           return { data: match ?? null, error: null }
@@ -73,6 +112,7 @@ function buildMockAdminSupabase(options: {
         return { data: null, error: null }
       },
       then: (resolve: (v: unknown) => void) => {
+        if (deleting) deletedRows.push({ table, filters: { ...filters } })
         if (table === 'accounts') return resolve({ data: options.accounts || [], error: null })
         if (table === 'credit_cards') return resolve({ data: options.cards || [], error: null })
         return resolve({ data: [], error: null })
@@ -85,6 +125,9 @@ function buildMockAdminSupabase(options: {
     insertedAudits,
     insertedProjects,
     insertedIdempotency,
+    insertedDebts,
+    insertedInstallments,
+    deletedRows,
     getRpcCalls: () => rpcCalls,
     client: {
       from: (table: string) => makeQueryBuilder(table),
@@ -355,4 +398,118 @@ describe('MCP auth, guardrails, and HTTP transport', () => {
     const promptGetJson = await promptGetRes.json()
     expect(promptGetJson.result?.messages?.[0]?.content?.text).toContain('Harika gündü')
   }, 15000)
+})
+
+describe('MCP debt tools', () => {
+  const userId = 'user-1'
+  const debtId = '3bcc5425-7735-4696-9518-c1fd028137d9'
+  const paidAt = '2026-11-06T14:28:24.157+00:00'
+  let client: Client
+  let db: ReturnType<typeof buildMockAdminSupabase>
+
+  function parseSuccess(response: Awaited<ReturnType<Client['callTool']>>) {
+    expect(response.isError).toBeFalsy()
+    const block = Array.isArray(response.content) ? response.content[0] : undefined
+    if (block?.type !== 'text') throw new Error('Expected an MCP text response')
+    return JSON.parse(block.text)
+  }
+
+  async function connect(options: Parameters<typeof buildMockAdminSupabase>[0] = {}) {
+    db = buildMockAdminSupabase(options)
+    const supabase = db.client as unknown as McpAuthContext['supabase']
+    const server = createPusulaMcpServer({
+      userId,
+      authMethod: 'pat',
+      tokenId: null,
+      clientInfo: 'test-client',
+      scopes: ['read', 'write:finance'],
+      supabase,
+      adminSupabase: supabase,
+      settings: { mcpEnabled: true, maxSingleTxAmount: 1, rateLimitPerMin: 30, oauthScopes: ['read', 'write:finance'] },
+    })
+    client = new Client({ name: 'test-client', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+    return async () => {
+      await client.close()
+      await server.close()
+    }
+  }
+
+  it('creates a gold debt with rounded totals and paid and pending installments', async ({ onTestFinished }) => {
+    onTestFinished(await connect())
+    const response = await client.callTool({
+      name: 'create_debt',
+      arguments: {
+        type: 'Borç',
+        person_or_entity: ' Altın Günü ',
+        currency: 'GRAM_ALTIN',
+        installments: [
+          { due_date: '2026-10-05', amount: 2.125, status: 'Ödendi', paid_at: paidAt },
+          { due_date: '2027-02-05', amount: 3.125, paid_at: paidAt, note: 'Son taksit' },
+        ],
+        idempotency_key: 'gold-debt',
+      },
+    })
+
+    const debt = {
+      user_id: userId, type: 'Borç', person_or_entity: 'Altın Günü', category: 'Genel',
+      currency: 'GRAM_ALTIN', entity_scope: 'personal', description: null,
+      principal: 5.25, past_payments: 2.13, remaining: 3.12, status: 'Açık',
+    }
+    const installments = [
+      { debt_id: 'new-id-1', user_id: userId, installment_no: 1, due_date: '2026-10-05', amount: 2.13, status: 'Ödendi', paid_at: paidAt, note: null },
+      { debt_id: 'new-id-1', user_id: userId, installment_no: 2, due_date: '2027-02-05', amount: 3.13, status: 'Bekliyor', paid_at: null, note: 'Son taksit' },
+    ]
+    const payload = { success: true, debt: { id: 'new-id-1', ...debt }, installments }
+    expect(parseSuccess(response)).toEqual(payload)
+    expect(db.insertedDebts).toEqual([debt])
+    expect(db.insertedInstallments).toEqual(installments)
+    expect(db.insertedIdempotency).toEqual([{
+      user_id: userId, idempotency_key: 'gold-debt', tool_name: 'create_debt', response_payload: payload,
+    }])
+    expect(db.insertedAudits).toMatchObject([{ status: 'success', entity_type: 'debt', entity_id: 'new-id-1' }])
+  })
+
+  it('cleans up the new debt if inserting its installments fails', async ({ onTestFinished }) => {
+    onTestFinished(await connect({ installmentInsertError: 'Invalid installment' }))
+    const response = await client.callTool({
+      name: 'create_debt',
+      arguments: {
+        type: 'Borç', person_or_entity: 'Altın Günü', currency: 'GRAM_ALTIN', idempotency_key: 'gold-debt',
+        installments: [{ due_date: '2026-10-05', amount: 2 }],
+      },
+    })
+
+    expect(response).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Invalid installment' }] })
+    expect(db.deletedRows).toEqual([{ table: 'debts', filters: { id: 'new-id-1', user_id: userId } }])
+    expect(db.insertedIdempotency).toEqual([])
+  })
+
+  it('deletes the user’s installments before deleting the debt', async ({ onTestFinished }) => {
+    const existing = { id: debtId, user_id: userId, type: 'Borç', currency: 'TRY' }
+    onTestFinished(await connect({ debtRow: existing }))
+    const response = await client.callTool({ name: 'delete_debt', arguments: { id: debtId } })
+
+    const payload = { success: true, deleted_id: debtId, deleted_debt: existing }
+    expect(parseSuccess(response)).toEqual(payload)
+    expect(db.deletedRows).toEqual([
+      { table: 'debt_installments', filters: { debt_id: debtId, user_id: userId } },
+      { table: 'debts', filters: { id: debtId, user_id: userId } },
+    ])
+    expect(db.insertedAudits).toMatchObject([{ status: 'success', entity_type: 'debt', entity_id: debtId }])
+  })
+
+  it('returns not found without deleting rows when the debt is not owned by the user', async ({ onTestFinished }) => {
+    onTestFinished(await connect({ debtRow: { id: debtId, user_id: 'user-2' } }))
+    const response = await client.callTool({ name: 'delete_debt', arguments: { id: debtId } })
+
+    expect(response).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Borç/alacak kaydı bulunamadı.' }],
+    })
+    expect(db.deletedRows).toEqual([])
+    expect(db.insertedAudits).toMatchObject([{ status: 'error', entity_type: 'debt' }])
+  })
 })

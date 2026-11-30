@@ -212,13 +212,11 @@ export default function TodayPage() {
       }
       setNextActionDrafts(drafts)
 
-      // Preload today's freeform/daily journal note
+      // Preload today's freeform/daily journal note (never fall back to weekly_retro)
       const existingTodayJournal =
         loadedJournals.find(
           (j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro'
-        ) ??
-        loadedJournals.find((j) => j.entry_date === todayStr) ??
-        null
+        ) ?? null
       if (existingTodayJournal) {
         setJournalTitle(existingTodayJournal.title)
         setJournalContent(existingTodayJournal.content)
@@ -466,9 +464,7 @@ export default function TodayPage() {
       const existing =
         journalEntries.find(
           (j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro'
-        ) ??
-        journalEntries.find((j) => j.entry_date === todayStr) ??
-        null
+        ) ?? null
 
       if (existing) {
         const updated = requireMutationData(

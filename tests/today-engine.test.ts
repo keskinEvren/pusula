@@ -313,6 +313,35 @@ describe('today-engine', () => {
     expect(formatTodayHeaderDate(TODAY)).toContain('2026')
   })
 
+  it('bugün yalnızca weekly_retro kaydı varsa todayJournal değerini null döndürür', () => {
+    const retroOnlySnap = buildTodaySnapshot({
+      todayStr: TODAY,
+      agendaItems: [],
+      routines: [],
+      routineLogs: [],
+      projects: [],
+      journalEntries: [
+        {
+          id: 'j-weekly-today',
+          user_id: 'u1',
+          entry_date: TODAY,
+          title: 'Haftalık Retro',
+          content: 'Haftanın özeti',
+          mood: 'reflective',
+          template_type: 'weekly_retro',
+          tags: [],
+          weather_note: null,
+          pinned: false,
+          word_count: 2,
+          created_at: '2026-11-26T20:00:00Z',
+          updated_at: '2026-11-26T20:00:00Z',
+        },
+      ],
+    })
+
+    expect(retroOnlySnap.todayJournal).toBeNull()
+  })
+
   it('haftalık kapanış özetini (7 günlük görev, rutin, Kişisel/Startup finans ve retro) doğru hesaplar', () => {
     const agendaItems: AgendaItem[] = [
       makeAgenda({ id: 'a-w1', title: 'Pazartesi', plan_date: '2026-11-23', status: 'completed' }),

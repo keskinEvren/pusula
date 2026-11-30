@@ -109,4 +109,52 @@ describe('groupDebtsByEntity & previewFifoAllocation', () => {
     expect(overflowPreview.totalAllocated).toBe(8000)
     expect(overflowPreview.unappliedOverflow).toBe(2000)
   })
+
+  it('previewFifoAllocation döviz/altın kayıtlarını atlar ve entity_scope filtresine uyar', () => {
+    const items: Debt[] = [
+      makeDebt({
+        id: 'd-usd',
+        type: 'Alacak',
+        person_or_entity: 'Global Partner',
+        description: 'USD Fatura',
+        currency: 'USD',
+        entity_scope: 'startup',
+        principal: 1000,
+        remaining: 1000,
+        created_at: '2026-10-01T00:00:00Z',
+      }),
+      makeDebt({
+        id: 'd-personal-try',
+        type: 'Alacak',
+        person_or_entity: 'Global Partner',
+        description: 'Kişisel TRY Alacak',
+        currency: 'TRY',
+        entity_scope: 'personal',
+        principal: 4000,
+        remaining: 4000,
+        created_at: '2026-10-02T00:00:00Z',
+      }),
+      makeDebt({
+        id: 'd-startup-try',
+        type: 'Alacak',
+        person_or_entity: 'Global Partner',
+        description: 'Girişim TRY Alacak',
+        currency: 'TRY',
+        entity_scope: 'startup',
+        principal: 3000,
+        remaining: 3000,
+        created_at: '2026-10-03T00:00:00Z',
+      }),
+    ]
+
+    const startupOnly = previewFifoAllocation(items, 'Global Partner', 'Tahsilat', 5000, 'startup')
+    expect(startupOnly.allocations).toHaveLength(1)
+    expect(startupOnly.allocations[0].debtId).toBe('d-startup-try')
+    expect(startupOnly.totalAllocated).toBe(3000)
+    expect(startupOnly.unappliedOverflow).toBe(2000)
+
+    const allScopesTry = previewFifoAllocation(items, 'Global Partner', 'Tahsilat', 5000, 'all')
+    expect(allScopesTry.allocations.map((a) => a.debtId)).toEqual(['d-personal-try', 'd-startup-try'])
+    expect(allScopesTry.totalAllocated).toBe(5000)
+  })
 })

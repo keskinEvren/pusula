@@ -1,5 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { round2 } from '@/lib/finance-engine'
+import type { Database } from '@/types/database'
 import { withMcpAudit } from '../audit'
 import {
   checkIdempotency,
@@ -462,11 +464,162 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
   )
 
   server.registerTool(
+    'create_debt',
+    {
+      title: 'Borç veya Alacak Oluştur',
+      description: 'İsteğe bağlı para birimi ve taksit planıyla borç veya alacak kaydı oluşturur.',
+      annotations: { destructiveHint: false },
+      inputSchema: z.object({
+        type: z.enum(['Borç', 'Alacak']),
+        person_or_entity: z.string().min(1).max(160),
+        category: z.string().min(1).max(80).optional(),
+        description: z.string().max(500).nullable().optional(),
+        entity_scope: z.enum(['personal', 'startup', 'shared']).optional(),
+        currency: z.enum(['TRY', 'USD', 'EUR', 'GRAM_ALTIN', 'CEYREK_ALTIN']).optional(),
+        principal: z.number().positive().optional(),
+        past_payments: z.number().min(0).optional(),
+        installments: z.array(z.object({
+          installment_no: z.number().int().positive().optional(),
+          due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          amount: z.number().positive(),
+          status: z.enum(['Bekliyor', 'Ödendi']).optional(),
+          paid_at: z.string().nullable().optional(),
+          note: z.string().max(300).nullable().optional(),
+        })).optional(),
+        idempotency_key: z.string().max(128).optional(),
+      }),
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'create_debt', scope: 'write:finance', input: args, entityType: 'debt' },
+        async () => {
+          const cached = await checkIdempotency(ctx, args.idempotency_key, 'create_debt')
+          if (cached) return { result: mcpOk(cached) }
+
+          const installments = args.installments ?? []
+          if (args.principal === undefined && installments.length === 0) {
+            return { result: mcpErr('Taksit planı yoksa ana para (principal) zorunludur.') }
+          }
+
+          const currency = args.currency ?? 'TRY'
+          const principal = round2(args.principal ?? installments.reduce((sum, inst) => sum + inst.amount, 0))
+          if (!Number.isFinite(principal) || principal <= 0) {
+            return { result: mcpErr('Ana para sıfırdan büyük geçerli bir tutar olmalıdır.') }
+          }
+          if (currency === 'TRY') {
+            const amountCheck = validateFinanceAmount(ctx, principal)
+            if (!amountCheck.ok) return { result: mcpErr(amountCheck.error) }
+          }
+
+          const pastPayments = round2(args.past_payments ?? installments.reduce(
+            (sum, inst) => sum + (inst.status === 'Ödendi' ? inst.amount : 0), 0
+          ))
+          if (!Number.isFinite(pastPayments) || pastPayments < 0) {
+            return { result: mcpErr('Geçmiş ödemeler sıfır veya daha büyük geçerli bir tutar olmalıdır.') }
+          }
+
+          const remaining = round2(Math.max(0, principal - pastPayments))
+          const totals = {
+            principal,
+            past_payments: pastPayments,
+            remaining,
+            status: remaining <= 0 ? 'Kapatıldı' : 'Açık',
+          } as const
+          const { data: createdDebt, error } = await ctx.supabase
+            .from('debts')
+            .insert({
+              user_id: ctx.userId,
+              type: args.type,
+              person_or_entity: args.person_or_entity.trim(),
+              category: (args.category ?? 'Genel').trim(),
+              description: args.description ?? null,
+              entity_scope: args.entity_scope ?? 'personal',
+              currency,
+              ...totals,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message) }
+
+          let debt = createdDebt
+          let insertedInstallments: Database['public']['Tables']['debt_installments']['Row'][] = []
+          if (installments.length > 0) {
+            const rows = installments.map((inst, idx) => ({
+              debt_id: createdDebt.id,
+              user_id: ctx.userId,
+              installment_no: inst.installment_no ?? idx + 1,
+              due_date: inst.due_date,
+              amount: round2(inst.amount),
+              status: inst.status ?? 'Bekliyor',
+              paid_at: inst.status === 'Ödendi' ? (inst.paid_at ?? new Date().toISOString()) : null,
+              note: inst.note ?? null,
+            }))
+            const rollback = async (message: string) => {
+              const { error: rollbackError } = await ctx.supabase
+                .from('debts').delete().eq('id', createdDebt.id).eq('user_id', ctx.userId)
+              return rollbackError
+                ? { result: mcpErr(`${message} Borç kaydı geri alınamadı: ${rollbackError.message}`), entityId: createdDebt.id }
+                : { result: mcpErr(message) }
+            }
+
+            const { data, error: installmentError } = await ctx.supabase
+              .from('debt_installments').insert(rows).select()
+            if (installmentError) return rollback(installmentError.message)
+            insertedInstallments = data
+
+            // The installment trigger recomputes totals from the stored schedule.
+            const { data: updatedDebt, error: updateError } = await ctx.supabase
+              .from('debts').update(totals).eq('id', createdDebt.id).eq('user_id', ctx.userId).select().single()
+            if (updateError) return rollback(updateError.message)
+            debt = updatedDebt
+          }
+
+          const payload = { success: true, debt, installments: insertedInstallments }
+          await storeIdempotency(ctx, args.idempotency_key, 'create_debt', payload)
+          return { result: mcpOk(payload), entityId: debt.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'delete_debt',
+    {
+      title: 'Borç veya Alacak Sil',
+      description: 'Bir borç veya alacak kaydını bağlı taksitleriyle birlikte siler.',
+      annotations: { destructiveHint: true },
+      inputSchema: z.object({ id: z.string().uuid() }),
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'delete_debt', scope: 'write:finance', input: args, entityType: 'debt' },
+        async () => {
+          const { data: existing, error } = await ctx.supabase
+            .from('debts').select().eq('id', args.id).eq('user_id', ctx.userId).maybeSingle()
+          if (error) return { result: mcpErr(error.message) }
+          if (!existing) return { result: mcpErr('Borç/alacak kaydı bulunamadı.') }
+
+          const { error: installmentError } = await ctx.supabase
+            .from('debt_installments').delete().eq('debt_id', args.id).eq('user_id', ctx.userId)
+          if (installmentError) return { result: mcpErr(installmentError.message), entityId: args.id }
+
+          const { error: deleteError } = await ctx.supabase
+            .from('debts').delete().eq('id', args.id).eq('user_id', ctx.userId)
+          if (deleteError) return { result: mcpErr(deleteError.message), entityId: args.id }
+
+          return { result: mcpOk({ success: true, deleted_id: args.id, deleted_debt: existing }), entityId: args.id }
+        }
+      )
+  )
+
+  server.registerTool(
     'record_entity_payment_fifo',
     {
       title: 'Kuruma Toplu Ödeme / Tahsilat (FIFO)',
       description:
-        'Aynı kişi veya kurum altındaki açık alacaklara ya da borçlara, en eski kayıttan başlayarak (FIFO) tek seferde atomik ödeme veya tahsilat uygular.',
+        'Aynı kişi veya kurum altındaki açık TRY alacaklara ya da borçlara, en eski kayıttan başlayarak (FIFO) tek seferde atomik ödeme veya tahsilat uygular.',
       inputSchema: z.object({
         person_or_entity: z.string().min(1).max(160),
         type: z.enum(['Tahsilat', 'Borç Ödemesi']),
@@ -475,6 +628,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
         date: z.string().optional(),
         account_id: z.string().uuid().nullable().optional().describe('Banka hesabına işlenmeyecekse null bırakılabilir'),
         account_name: z.string().optional(),
+        entity_scope: z.enum(['personal', 'startup', 'shared']).nullable().optional(),
         idempotency_key: z.string().max(128).optional(),
       }),
       annotations: { destructiveHint: false },
@@ -511,6 +665,7 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
             type: args.type,
             person_or_entity: args.person_or_entity.trim(),
             account_id: resolvedAccountId,
+            entity_scope: args.entity_scope ?? null,
           })
 
           if (!rpcRes.success) {

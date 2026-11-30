@@ -408,6 +408,7 @@ function DebtsContent() {
         p_date: bulkFifoDate || formatLocalDateInput(),
         p_description: bulkFifoNote.trim() || defaultDesc,
         p_account_id: bulkFifoAccountId || null,
+        p_entity_scope: scopeFilter === 'all' ? null : scopeFilter,
       })
 
       if (error) throw error
@@ -2420,7 +2421,8 @@ function DebtsContent() {
             debts,
             bulkFifoEntity,
             bulkFifoType,
-            isNaN(parsedAmt) ? 0 : parsedAmt
+            isNaN(parsedAmt) ? 0 : parsedAmt,
+            scopeFilter
           )
 
           return (
