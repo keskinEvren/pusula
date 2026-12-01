@@ -86,7 +86,7 @@ export function parseBankAccountLines(
       }
 
       // Check for dual amount format at end of line: [Tutar TL] [Bakiye TL] (with optional A/B and optional trailing reference number like A012B)
-      // e.g. "Gelen Transfer 7.000,00 TL 6.849,61 TL" or "Lehdar= EVREN -8.398,08 TL 0,00 TL A012B"
+      // e.g. "Gelen Transfer 7.000,00 TL 6.849,61 TL" or "Lehdar= ORNEK KISI -8.398,08 TL 0,00 TL A012B"
       const dualMatch = rest.match(/^(.*?)\s+([+-]?\s*[0-9]{1,3}(?:[.,][0-9]{3})*[.,][0-9]{2})\s*(?:TL|TRY)?\s+([+-]?\s*[0-9]{1,3}(?:[.,][0-9]{3})*[.,][0-9]{2})\s*(?:TL|TRY)?(?:\s*\((A|B)\))?(?:\s+([A-Za-z0-9]{3,20}))?$/i)
 
       if (dualMatch) {

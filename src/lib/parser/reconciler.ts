@@ -52,8 +52,6 @@ export function reconcileBankMovement(
   if (direction === 'inflow') {
     // 1.1. Aile Desteği / Harçlık / Anne-Baba Transferi
     if (
-      upper.includes('HALİM KESKİN') ||
-      upper.includes('HALIM KESKIN') ||
       upper.includes('ANNE') ||
       upper.includes('BABA') ||
       upper.includes('HARÇLIK') ||

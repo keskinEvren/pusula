@@ -96,7 +96,7 @@ export default function SignupPage() {
                 id="signup-fullname"
                 type="text"
                 required
-                placeholder="Evren Keskin"
+                placeholder="Ad Soyad"
                 className="pl-10 h-10 rounded-xl bg-white/[0.03] border-white/[0.08] text-xs focus:border-primary/50 focus:bg-white/[0.05]"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}

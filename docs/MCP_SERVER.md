@@ -37,7 +37,7 @@ Pusula, yapay zekâ asistanlarının (Claude, ChatGPT, IDE ajanları vb.) kullan
 
 ---
 
-## 3. Kayıtlı Araçlar (25 Araç), Kaynaklar ve Promptlar
+## 3. Kayıtlı Araçlar (31 Araç), Kaynaklar ve Promptlar
 
 ### A. Salt Okunur Araçlar & Kaynak (`read` kapsamı — 9 Araç + 1 Kaynak)
 - **Kaynak:** `pusula://context/life-md` (`life_md_context`) — Güncel finans ve üretkenlik durumunun Markdown özeti.
@@ -51,22 +51,28 @@ Pusula, yapay zekâ asistanlarının (Claude, ChatGPT, IDE ajanları vb.) kullan
 - `list_uncategorized_merchants`: Harcama kategorisi atanmamış işlemleri normalize işyeri bazında gruplar.
 - `get_monthly_spending_matrix`: Son N ay için harcama kategorileri matrisi, ortalamalar ve son ay payları.
 
-### B. Yaşam & Çalışma Yazma Araçları (`write:life` kapsamı — 6 Araç)
+### B. Yaşam & Çalışma Yazma Araçları (`write:life` kapsamı — 7 Araç)
 - `create_project`: Proje portföyüne veya fikir havuzuna yeni kayıt ekler (`summary`, `next_action`, `status`).
 - `update_project`: Mevcut proje/fikrin durum, özet, sonraki adım veya bağlantılarını günceller.
 - `upsert_agenda_item`: Ajanda/odak görevi ekler veya günceller.
+- `upsert_routine`: Yeni rutin oluşturur veya mevcut rutini düzenler/pasife alır (`time_block`, `frequency`, `target_days`, `identity_persona`).
 - `log_routine_status`: Belirli bir gün için rutin durumunu (`completed`, `micro_dose`, `kintsugi_repaired`, `skipped`, `frozen`) kaydeder.
 - `save_journal_entry`: Yeni günlük girdisi oluşturur veya günceller.
 - `upsert_yearly_goal`: Tekil tikli veya sayısal ölçütlü yıllık hedef ekler ya da günceller.
 
-### C. Finans Araçları (`list_transactions` `read`, diğer 9 araç `write:finance` — 10 Araç)
+### C. Finans Araçları (`list_transactions` `read`, diğer 14 araç `write:finance` — 15 Araç)
 - `list_transactions`: Tarih, hesap/kart, tür, grup veya işyeri filtresiyle hareket listesi.
 - `record_expense`: Hesap veya kredi kartından atomik harcama kaydeder (opsiyonel `project_id`).
 - `record_income`: Banka veya nakit hesaba atomik gelir kaydeder.
 - `record_payment`: Kredi kartı ödemesi, borç ödemesi veya alacak tahsilatı kaydeder.
 - `record_transfer`: İki hesap arasında atomik para transferi kaydeder.
+- `upsert_account`: Banka/nakit hesabı oluşturur veya bakiye/kapsam/notunu manuel günceller.
+- `upsert_income`: Aylık veya periyodik düzenli gelir tanımı ekler/günceller.
+- `upsert_investment`: Altın, döviz, fon, hisse veya kripto yatırım varlığı ekler/günceller.
+- `upsert_credit_card`: Kredi kartı ekler veya güncel borç/ekstre/tarih bilgilerini manuel düzeltir.
 - `upsert_subscription`: Yeni abonelik tanımlar veya mevcut aboneliği günceller.
 - `create_debt`: Çoklu döviz/altın destekli (`TRY`, `USD`, `EUR`, `GRAM_ALTIN`, `CEYREK_ALTIN`) ve opsiyonel taksit planlı borç/alacak oluşturur.
+- `update_debt`: Mevcut borç/alacak kaydını silmeden düzenler (kalan bakiye ve `Kapatıldı` durumu tutarlı güncellenir).
 - `delete_debt`: Borç/alacak kaydını bağlı taksitleriyle siler.
 - `record_entity_payment_fifo`: Aynı kişi/kurum altındaki açık `TRY` kayıtlarına FIFO toplu ödeme veya tahsilat uygular.
 - `apply_merchant_category_rule`: İşyeri deseni için kalıcı `merchant_mappings` kuralı kaydeder ve geçmiş hareketlere uygular.

@@ -79,14 +79,14 @@ const AI_PREAMBLE_PRESETS = [
     label: 'Solo Founder Ürün Danışmanı',
     icon: Rocket,
     prompt:
-      'Sen solo founder ve mikro-SaaS ürün danışmanımsın. Projelerimi, bütçe/harcama oranlarını, fikir havuzumu ve gelir potansiyellerini değerlendir. Hangi projenin lansmanına öncelik vermem gerektiğini, hangisini dondurmam veya rafa kaldırmam gerektiğini ve ilk gelir akışını hızlandırmak için yapılması gerekenleri analiz et.',
+      'Sen solo founder ve mikro-SaaS ürün danışmanımsın. Projelerimi, aktif tezgâhımı, fikir havuzumu ve gelir potansiyellerini değerlendir. Hangi projenin lansmanına öncelik vermem gerektiğini, hangisini dondurmam veya rafa kaldırmam gerektiğini ve ilk gelir akışını hızlandırmak için yapılması gerekenleri analiz et.',
   },
   {
     id: 'coach',
     label: 'Rutin & Disiplin Koçu',
     icon: Zap,
     prompt:
-      "Sen benim yüksek performans ve alışkanlık koçumsun. 'Fit Evren', 'Cash Maker Evren' gibi kimlik personalarımı, bu personalara bağlı hedeflerimi ve günlük rutinlerimi değerlendir. Minimum efektif doz prensibiyle rutinlerimi nasıl optimize edebileceğimi, tutarlılığı nasıl artırabileceğimi ve günlük enerjimi maksimize etme yöntemlerini anlat.",
+      'Sen benim yüksek performans ve alışkanlık koçumsun. Kimlik personalarımı (ör. sağlık, finans, üretim), bu personalara bağlı hedeflerimi ve günlük rutinlerimi değerlendir. Minimum efektif doz prensibiyle rutinlerimi nasıl optimize edebileceğimi, tutarlılığı nasıl artırabileceğimi ve günlük enerjimi maksimize etme yöntemlerini anlat.',
   },
 ]
 

@@ -39,7 +39,7 @@
 - **Bağımsız Modüller & Kapsam Ayrımı (`entity_scope`):** Hesaplar, kredi kartları, borçlar, gelirler, abonelikler ve yatırımlar `personal`, `startup` ve `shared` kapsamlarıyla izlenir. Modüller birbirinin bakiyesini gizli yan etkilerle bozmaz.
 - **%100 İstemci Taraflı Ekstre Ayrıştırıcı:** Banka ve kredi kartı ekstreleri (`PDF`, `CSV`, `XLSX`) sunucuya gönderilmeden tarayıcı belleğinde (`pdfjs-dist`, `xlsx`) ayrıştırılır. Akbank Axess Type3 glif dekoderi, Türkçe karakter restorasyonu, `observed_balance` anlık görüntüsü ve parmak izi tekilleştirme içerir.
 - **Kuruş Hassasiyetli Finans Motoru & 10 Kategorili Matris:** IEEE-754 kayan nokta sapmalarına karşı sabit kuruş hassasiyeti (`round2`), 10 kategorili aylık harcama matrisi, 30 günlük nakit akışı radarı, 6 aylık yük projeksiyonu ve çoklu döviz/altın birimli (`TRY`, `USD`, `EUR`, `GRAM_ALTIN`, `CEYREK_ALTIN`) FIFO borç kapatma.
-- **Özel MCP Sunucusu & OAuth 2.1 (`/api/mcp`):** `@modelcontextprotocol/sdk` tabanlı Streamable HTTP sunucusu; 25 araç, `pusula://context/life-md` kaynağı, 3 hazır iş akışı promptu, PAT (SHA-256) + OAuth 2.1 doğrulama, tekil işlem tutar korkuluğu, idempotency anahtarları ve denetim günlüğü (`mcp_audit_logs`) sunar.
+- **Özel MCP Sunucusu & OAuth 2.1 (`/api/mcp`):** `@modelcontextprotocol/sdk` tabanlı Streamable HTTP sunucusu; 31 araç, `pusula://context/life-md` kaynağı, 3 hazır iş akışı promptu, PAT (SHA-256) + OAuth 2.1 doğrulama, tekil işlem tutar korkuluğu, idempotency anahtarları ve denetim günlüğü (`mcp_audit_logs`) sunar.
 - **Atomik PostgreSQL RPC'leri & PGlite Doğrulaması:** Çok adımlı finansal mutasyonlar ve yedek geri yüklemeleri 11 atomik PL/pgSQL RPC üzerinden çalışır ve tüm 45 SQL migrasyonu gerçek gömülü PostgreSQL (`@electric-sql/pglite`) üzerinde test edilir.
 
 ---
@@ -142,7 +142,7 @@ Pusula'nın tüm teknik dokümantasyonu [`docs/`](docs/) dizininde toplanmışt�
 1. 🎯 [**Vizyon & Zihinsel Model** (`docs/VISION.md`)](docs/VISION.md) — Bağımsız modül felsefesi, Focus Gate ve AI iş birliği ilkeleri.
 2. 🏛️ [**Sistem Mimarisi & Akışlar** (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) — 5 gruplu modül yapısı, ER diyagramı, ekstre/bütçe/kapsam dinamikleri.
 3. 🗄️ [**Veritabanı Şeması & Güvenlik** (`docs/DATABASE_SCHEMA.md`)](docs/DATABASE_SCHEMA.md) — 24 tablo, RLS politikaları, 11 atomik RPC ve 45 SQL migrasyonu.
-4. 🤖 [**MCP Sunucusu & OAuth 2.1** (`docs/MCP_SERVER.md`)](docs/MCP_SERVER.md) — `/api/mcp`, 25 araç, 3 prompt, güvenlik korkulukları ve denetim günlüğü.
+4. 🤖 [**MCP Sunucusu & OAuth 2.1** (`docs/MCP_SERVER.md`)](docs/MCP_SERVER.md) — `/api/mcp`, 31 araç, 3 prompt, güvenlik korkulukları ve denetim günlüğü.
 5. 📄 [**Ekstre Ayrıştırma Motoru** (`docs/SPEC_PARSER.md`)](docs/SPEC_PARSER.md) — İstemci taraflı PDF/CSV/XLSX ayrıştırma, Axess glif dekoderi ve uzlaştırma.
 6. 🧪 [**Test Stratejisi** (`docs/TESTING_STRATEGY.md`)](docs/TESTING_STRATEGY.md) — Vitest, PGlite gerçek Postgres testleri ve Playwright E2E mimarisi.
 7. 🗺️ [**Geliştirme Yol Haritası** (`docs/ROADMAP.md`)](docs/ROADMAP.md) — Tamamlanan aşamalar ve gelecek planları.

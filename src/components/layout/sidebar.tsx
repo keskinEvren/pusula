@@ -222,10 +222,7 @@ export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
         <div className="border-t border-border p-3.5">
           <div className="rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground border border-border/40">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-foreground text-[11px]">Pusula v1.1</span>
-              <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary border border-primary/20">
-                PRO
-              </span>
+              <span className="font-semibold text-foreground text-[11px]">Pusula v1.0</span>
             </div>
             <div className="mt-0.5 text-[11px] text-muted-foreground/80">Kişisel Yönetim Sistemi</div>
           </div>

@@ -79,7 +79,7 @@ export function McpSettingsCard() {
   const [createError, setCreateError] = useState<string | null>(null)
 
   const mcpEndpointUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/api/mcp` : 'https://pusula.app/api/mcp'
+    typeof window !== 'undefined' ? `${window.location.origin}/api/mcp` : 'https://pusulalife.vercel.app/api/mcp'
 
   useEffect(() => {
     loadMcpData()
@@ -647,7 +647,7 @@ export function McpSettingsCard() {
             <Input
               id="mcp-token-name"
               required
-              placeholder="Örn: Evren Cursor, Claude Masaüstü"
+              placeholder="Örn: Cursor, Claude Masaüstü, Antigravity"
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
               className="text-xs"
