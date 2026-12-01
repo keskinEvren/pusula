@@ -8,24 +8,23 @@ import {
   AlertTriangle,
   ArrowRight,
   ExternalLink,
-  DollarSign,
   Globe,
   Github,
   Target,
-  Layers,
   Search,
   Briefcase,
   Rocket,
   Wrench,
   Building2,
   Archive,
-  CheckCircle2,
-  Clock,
   Sparkles,
   Trash2,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { formatCurrency, formatDate, slugify } from '@/lib/utils'
+import { slugify } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -39,6 +38,7 @@ import { useToast } from '@/lib/toast-context'
 import type { Project } from '@/types/database'
 
 type ProjectTypeCategory = 'all' | 'saas' | 'workplace' | 'client' | 'internal'
+type InventoryTab = 'live' | 'ideas' | 'archive'
 
 const TYPE_CONFIG: Record<
   NonNullable<Project['project_type']>,
@@ -80,6 +80,9 @@ function getProjectType(project: Project): NonNullable<Project['project_type']> 
 function cleanProjectDescription(text: string | null | undefined): string {
   if (!text) return ''
   return text
+    .trim()
+    // 0. Remove YAML frontmatter blocks (--- ... ---)
+    .replace(/^---[\s\S]*?---\s*/, ' ')
     // 1. Remove HTML tags completely like <div ...>, <img ... />, <h1>, etc.
     .replace(/<[^>]*>/gi, ' ')
     // 2. Remove markdown images ![alt](url)
@@ -106,9 +109,14 @@ function ProjectsContent() {
   const [loading, setLoading] = useState(true)
 
   // Filters
-  const [categoryTab, setCategoryTab] = useState<ProjectTypeCategory>('all')
+  const [inventoryTab, setInventoryTab] = useState<InventoryTab>('live')
+  const [categoryFilter, setCategoryFilter] = useState<ProjectTypeCategory>('all')
   const [searchQuery, setSearchQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
+
+  // Inline next_action edit state
+  const [editingNextActionId, setEditingNextActionId] = useState<string | null>(null)
+  const [nextActionDraft, setNextActionDraft] = useState('')
+  const [savingNextAction, setSavingNextAction] = useState(false)
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -272,6 +280,29 @@ function ProjectsContent() {
     }
   }
 
+  const handleSaveNextAction = async (projectId: string) => {
+    setSavingNextAction(true)
+    try {
+      const nextValue = nextActionDraft.trim() || null
+      const supabase = createClient()
+      const { error } = await supabase
+        .from('projects')
+        .update({ next_action: nextValue })
+        .eq('id', projectId)
+
+      if (error) throw error
+      setProjects((prev) =>
+        prev.map((p) => (p.id === projectId ? { ...p, next_action: nextValue } : p))
+      )
+      setEditingNextActionId(null)
+      toast.success('Sıradaki adım güncellendi!')
+    } catch (err: any) {
+      toast.error(err.message || 'Sıradaki adım güncellenemedi')
+    } finally {
+      setSavingNextAction(false)
+    }
+  }
+
   // Active Dev Projects on Workbench (Planlama or Geliştirmede)
   const workbenchProjects = useMemo(() => {
     return projects.filter((p) => isWorkbenchStatus(p.status))
@@ -279,42 +310,39 @@ function ProjectsContent() {
 
   const isCapacityFull = workbenchProjects.length >= 2
 
-  // Category counts
-  const categoryCounts = useMemo(() => {
-    const saas = projects.filter((p) => getProjectType(p) === 'saas').length
-    const workplace = projects.filter((p) => getProjectType(p) === 'workplace').length
-    const client = projects.filter((p) => getProjectType(p) === 'client').length
-    const internal = projects.filter((p) => getProjectType(p) === 'internal').length
+  // Lifecycle tab counts (excludes workbench items which live above)
+  const inventoryCounts = useMemo(() => {
+    const live = projects.filter((p) => p.status === 'Canlı').length
     const ideas = projects.filter((p) => p.status === 'Fikir').length
-    return { all: projects.length, saas, workplace, client, internal, ideas }
+    const archive = projects.filter((p) => p.status === 'Arşiv').length
+    return { live, ideas, archive }
   }, [projects])
 
-  // Filtered inventory list
+  const hasSearch = searchQuery.trim().length > 0
+
+  // Filtered inventory list: hides Arşiv and Tezgâh items by default unless searched or Archive tab is selected
   const filteredInventory = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+
     return projects.filter((project) => {
-      // Category filter
-      const pType = getProjectType(project)
-      if (categoryTab !== 'all' && pType !== categoryTab) {
+      if (categoryFilter !== 'all' && getProjectType(project) !== categoryFilter) {
         return false
       }
 
-      // Status filter
-      if (statusFilter !== 'all' && project.status !== statusFilter) {
-        return false
-      }
-
-      // Search query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase()
+      if (query) {
         const matchName = project.name.toLowerCase().includes(query)
         const matchSlug = project.slug.toLowerCase().includes(query)
+        const matchSummary = (project.summary || '').toLowerCase().includes(query)
+        const matchNext = (project.next_action || '').toLowerCase().includes(query)
         const matchDesc = (project.description || '').toLowerCase().includes(query)
-        if (!matchName && !matchSlug && !matchDesc) return false
+        return matchName || matchSlug || matchSummary || matchNext || matchDesc
       }
 
-      return true
+      if (inventoryTab === 'live') return project.status === 'Canlı'
+      if (inventoryTab === 'ideas') return project.status === 'Fikir'
+      return project.status === 'Arşiv'
     })
-  }, [projects, categoryTab, statusFilter, searchQuery])
+  }, [projects, inventoryTab, categoryFilter, searchQuery])
 
   if (loading) {
     return (
@@ -471,13 +499,72 @@ function ProjectsContent() {
                       </p>
                     )}
 
-                    {project.next_action?.trim() && (
-                      <div className="rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs flex items-center gap-2">
-                        <Target className="h-3.5 w-3.5 text-primary shrink-0" />
-                        <span className="font-medium text-foreground line-clamp-1">
-                          Sıradaki Adım: {project.next_action}
-                        </span>
+                    {editingNextActionId === project.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          autoFocus
+                          value={nextActionDraft}
+                          onChange={(e) => setNextActionDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              handleSaveNextAction(project.id)
+                            } else if (e.key === 'Escape') {
+                              setEditingNextActionId(null)
+                            }
+                          }}
+                          placeholder="Sıradaki somut adımı yazın..."
+                          disabled={savingNextAction}
+                          className="h-8 text-xs flex-1"
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          onClick={() => handleSaveNextAction(project.id)}
+                          disabled={savingNextAction}
+                          className="h-8 w-8 shrink-0 border-primary/40 text-primary hover:bg-primary/10"
+                          title="Kaydet"
+                          aria-label="Sıradaki adımı kaydet"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setEditingNextActionId(null)}
+                          disabled={savingNextAction}
+                          className="h-8 w-8 shrink-0 text-muted-foreground"
+                          title="İptal"
+                          aria-label="Düzenlemeyi iptal et"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNextActionId(project.id)
+                          setNextActionDraft(project.next_action || '')
+                        }}
+                        className={`w-full text-left rounded-lg px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors group/next ${
+                          project.next_action?.trim()
+                            ? 'border border-primary/25 bg-primary/5 hover:border-primary/45'
+                            : 'border border-dashed border-border/70 bg-muted/20 hover:border-primary/40 text-muted-foreground'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Target className={`h-3.5 w-3.5 shrink-0 ${project.next_action?.trim() ? 'text-primary' : 'text-muted-foreground/70'}`} />
+                          <span className={`line-clamp-1 ${project.next_action?.trim() ? 'font-medium text-foreground' : 'italic'}`}>
+                            {project.next_action?.trim()
+                              ? `Sıradaki Adım: ${project.next_action}`
+                              : '+ Sıradaki somut adımı belirle'}
+                          </span>
+                        </span>
+                        <Pencil className="h-3 w-3 shrink-0 opacity-50 group-hover/next:opacity-100 text-muted-foreground" />
+                      </button>
                     )}
 
                     {/* Links */}
@@ -544,95 +631,68 @@ function ProjectsContent() {
       </div>
 
       {/* ========================================================================= */}
-      {/* 📂 SECTION 2: İKİ KADEMELİ PORTFÖY ENVANTERİ (TWO-TIER INVENTORY TABLE)    */}
+      {/* 📂 SECTION 2: YAŞAM DÖNGÜSÜ PORTFÖY ENVANTERİ (LIFECYCLE INVENTORY)       */}
       {/* ========================================================================= */}
       <div className="space-y-4 pt-4 border-t border-border">
-        {/* Category Tabs */}
+        {/* Lifecycle Tabs + Search & Type Filter */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-1.5 border-b border-border pb-1 overflow-x-auto">
             <button
               type="button"
-              onClick={() => setCategoryTab('all')}
+              onClick={() => setInventoryTab('live')}
               className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[32px] ${
-                categoryTab === 'all'
+                !hasSearch && inventoryTab === 'live'
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Tüm Portföy</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${categoryTab === 'all' ? 'bg-primary-foreground/20' : 'bg-muted'}`}>
-                {categoryCounts.all}
+              <Globe className={`h-3.5 w-3.5 ${!hasSearch && inventoryTab === 'live' ? 'text-primary-foreground' : 'text-emerald-400'}`} />
+              <span>Yayında / Canlı</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${!hasSearch && inventoryTab === 'live' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                {inventoryCounts.live}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => setCategoryTab('saas')}
+              onClick={() => setInventoryTab('ideas')}
               className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[32px] ${
-                categoryTab === 'saas'
+                !hasSearch && inventoryTab === 'ideas'
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >
-              <Rocket className={`h-3.5 w-3.5 ${categoryTab === 'saas' ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
-              <span>Kendi Girişimlerim & SaaS</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${categoryTab === 'saas' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                {categoryCounts.saas}
+              <Sparkles className={`h-3.5 w-3.5 ${!hasSearch && inventoryTab === 'ideas' ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
+              <span>Fikir Havuzu</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${!hasSearch && inventoryTab === 'ideas' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                {inventoryCounts.ideas}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => setCategoryTab('workplace')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[32px] ${
-                categoryTab === 'workplace'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              onClick={() => setInventoryTab('archive')}
+              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-all whitespace-nowrap min-h-[32px] ${
+                !hasSearch && inventoryTab === 'archive'
+                  ? 'bg-muted text-foreground border border-border shadow-sm'
+                  : 'text-muted-foreground/75 hover:bg-muted/60 hover:text-foreground'
               }`}
             >
-              <Building2 className={`h-3.5 w-3.5 ${categoryTab === 'workplace' ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
-              <span>Çalıştığım Firma / İşyerim</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${categoryTab === 'workplace' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                {categoryCounts.workplace}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCategoryTab('client')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap min-h-[32px] ${
-                categoryTab === 'client'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <Briefcase className={`h-3.5 w-3.5 ${categoryTab === 'client' ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
-              <span>Müşteri & Kurumsal Siteler</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono ${categoryTab === 'client' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                {categoryCounts.client}
+              <Archive className="h-3.5 w-3.5" />
+              <span>Arşiv</span>
+              <span className="rounded-full px-1.5 py-0.5 text-[10px] font-mono bg-muted text-muted-foreground">
+                {inventoryCounts.archive}
               </span>
             </button>
           </div>
 
-          {/* Search & Status Filters */}
+          {/* Search & Project Type Filter */}
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={statusFilter === 'Fikir' ? 'default' : 'outline'}
-              onClick={() => setStatusFilter((prev) => (prev === 'Fikir' ? 'all' : 'Fikir'))}
-              className="h-8 text-xs gap-1.5"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Fikir Havuzu ({categoryCounts.ideas})</span>
-            </Button>
-
-            <div className="relative flex-1 sm:w-48">
+            <div className="relative flex-1 sm:w-52">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
                 type="text"
-                placeholder="Proje ara..."
+                placeholder="Tüm projelerde ara..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-8 h-8 text-xs"
@@ -640,21 +700,35 @@ function ProjectsContent() {
             </div>
 
             <Select
-              id="inventory-status-filter"
-              aria-label="Durum Filtresi"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 text-xs w-32"
+              id="inventory-type-filter"
+              aria-label="Tür Filtresi"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value as ProjectTypeCategory)}
+              className="h-8 text-xs w-44"
             >
-              <option value="all">Tüm Durumlar</option>
-              <option value="Fikir">Fikir Havuzu</option>
-              <option value="Canlı">Canlı</option>
-              <option value="Geliştirmede">Geliştirmede</option>
-              <option value="Planlama">Planlama</option>
-              <option value="Arşiv">Arşiv</option>
+              <option value="all">Tüm Türler</option>
+              <option value="saas">Kendi Girişimim / SaaS</option>
+              <option value="workplace">Çalıştığım Firma / İşyerim</option>
+              <option value="client">Müşteri / Kurumsal Web</option>
+              <option value="internal">Dahili Araç / Altyapı</option>
             </Select>
           </div>
         </div>
+
+        {hasSearch && (
+          <div className="flex items-center justify-between text-xs text-muted-foreground bg-muted/30 border border-border/60 rounded-lg px-3 py-1.5">
+            <span>
+              <strong>&quot;{searchQuery.trim()}&quot;</strong> için tüm durumlarda (tezgâh ve arşiv dahil) arama sonuçları gösteriliyor.
+            </span>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-primary hover:underline font-medium shrink-0 ml-2"
+            >
+              Temizle
+            </button>
+          </div>
+        )}
 
         {/* Inventory Compact Table Card */}
         <Card className="border-border bg-card shadow-sm overflow-hidden">
@@ -666,7 +740,12 @@ function ProjectsContent() {
                 const TypeIcon = typeConfig.icon
 
                 return (
-                  <div key={project.id} className="p-3.5 space-y-2">
+                  <div
+                    key={project.id}
+                    className={`p-3.5 space-y-2 transition-opacity ${
+                      project.status === 'Arşiv' ? 'opacity-70 hover:opacity-100' : ''
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <Link
@@ -746,7 +825,13 @@ function ProjectsContent() {
 
               {filteredInventory.length === 0 && (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  Filtreye uygun proje bulunamadı.
+                  {hasSearch
+                    ? 'Arama kriterine uygun proje bulunamadı.'
+                    : inventoryTab === 'live'
+                      ? 'Yayında / Canlı durumda proje bulunmuyor.'
+                      : inventoryTab === 'ideas'
+                        ? 'Fikir havuzunda kayıtlı proje bulunmuyor.'
+                        : 'Arşivde proje bulunmuyor.'}
                 </div>
               )}
             </div>
@@ -770,7 +855,12 @@ function ProjectsContent() {
                     const isWorkbench = project.status === 'Planlama' || project.status === 'Geliştirmede'
 
                     return (
-                      <tr key={project.id} className="hover:bg-muted/30 transition-colors">
+                      <tr
+                        key={project.id}
+                        className={`hover:bg-muted/30 transition-colors ${
+                          project.status === 'Arşiv' ? 'opacity-70 hover:opacity-100' : ''
+                        }`}
+                      >
                         <td className="p-3">
                           <Link
                             href={`/projects/${project.slug}`}
@@ -906,8 +996,14 @@ function ProjectsContent() {
 
                   {filteredInventory.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-xs text-muted-foreground">
-                        Filtreye uygun proje bulunamadı.
+                      <td colSpan={5} className="p-8 text-center text-xs text-muted-foreground">
+                        {hasSearch
+                          ? 'Arama kriterine uygun proje bulunamadı.'
+                          : inventoryTab === 'live'
+                            ? 'Yayında / Canlı durumda proje bulunmuyor.'
+                            : inventoryTab === 'ideas'
+                              ? 'Fikir havuzunda kayıtlı proje bulunmuyor.'
+                              : 'Arşivde proje bulunmuyor.'}
                       </td>
                     </tr>
                   )}
