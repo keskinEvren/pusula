@@ -139,6 +139,61 @@ export function addDays(date: Date, days: number): Date {
   return result
 }
 
+const ALL_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7]
+const WEEKDAY_NUMBERS = [1, 2, 3, 4, 5]
+const WEEKEND_NUMBERS = [6, 7]
+
+const SCHEDULE_DAY_SHORT: Record<number, string> = {
+  1: 'Pzt',
+  2: 'Sal',
+  3: 'Çar',
+  4: 'Per',
+  5: 'Cum',
+  6: 'Cmt',
+  7: 'Paz',
+}
+
+/** YYYY-MM-DD tarihinin ISO haftanın gününü döner (1=Pzt ... 7=Paz). */
+export function getIsoWeekday(dateStr: string): number {
+  const day = parseYmdToDate(dateStr).getDay()
+  return day === 0 ? 7 : day
+}
+
+/** Rutinin planlı olduğu ISO gün numaralarını (1=Pzt ... 7=Paz) sıralı döner. */
+export function getRoutineScheduledDays(
+  routine: Pick<Routine, 'frequency' | 'target_days'>
+): number[] {
+  if (routine.frequency === 'weekdays') return [...WEEKDAY_NUMBERS]
+  if (routine.frequency === 'weekends') return [...WEEKEND_NUMBERS]
+  if (routine.frequency === 'custom') {
+    const valid = Array.from(
+      new Set((routine.target_days || []).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))
+    ).sort((a, b) => a - b)
+    return valid.length > 0 ? valid : [...ALL_WEEKDAYS]
+  }
+  return [...ALL_WEEKDAYS]
+}
+
+/** Belirli bir tarihin (YYYY-MM-DD) rutinin planlı günlerinden biri olup olmadığını döner. */
+export function isRoutineScheduledForDate(
+  routine: Pick<Routine, 'frequency' | 'target_days'>,
+  dateStr: string
+): boolean {
+  const days = getRoutineScheduledDays(routine)
+  return days.includes(getIsoWeekday(dateStr))
+}
+
+/** Rutinin gün planı için kısa kullanıcı dostu etiket üretir (ör. "Her Gün", "Hafta İçi", "Paz"). */
+export function formatRoutineScheduleLabel(
+  routine: Pick<Routine, 'frequency' | 'target_days'>
+): string {
+  const days = getRoutineScheduledDays(routine)
+  if (days.length === 7) return 'Her Gün'
+  if (days.length === 5 && days.every((d, i) => d === WEEKDAY_NUMBERS[i])) return 'Hafta İçi'
+  if (days.length === 2 && days[0] === 6 && days[1] === 7) return 'Hafta Sonu'
+  return days.map((d) => SCHEDULE_DAY_SHORT[d] || String(d)).join(', ')
+}
+
 // ---------------------------------------------------------------------------
 // Zaman Dilimleri
 // ---------------------------------------------------------------------------
@@ -192,6 +247,7 @@ export function filterRoutinesByTimeBlock(
       if (targetDateStr) {
         const startDate = getRoutineStartDate(r)
         if (startDate > targetDateStr) return false
+        if (!isRoutineScheduledForDate(r, targetDateStr)) return false
       }
       return true
     })
@@ -202,10 +258,26 @@ export function filterRoutinesByTimeBlock(
 // Streak & "Never Miss Twice" Hesaplama Motoru
 // ---------------------------------------------------------------------------
 
+function getPrevScheduledDate(
+  fromDateStr: string,
+  scheduledDaysSet: Set<number>
+): string {
+  let cursor = parseYmdToDate(fromDateStr)
+  for (let i = 0; i < 7; i++) {
+    cursor = addDays(cursor, -1)
+    const ymd = formatDateToYmd(cursor)
+    if (scheduledDaysSet.has(getIsoWeekday(ymd))) {
+      return ymd
+    }
+  }
+  return formatDateToYmd(addDays(parseYmdToDate(fromDateStr), -1))
+}
+
 export function calculateStreak(
   routineId: string,
   logs: RoutineLog[],
-  referenceDateStr: string = formatDateToYmd(new Date())
+  referenceDateStr: string = formatDateToYmd(new Date()),
+  routineSchedule?: Pick<Routine, 'frequency' | 'target_days'>
 ): StreakInfo {
   // Yalnızca bu rutine ait ve geçerli tamamlama logları
   const routineLogs = logs
@@ -221,13 +293,67 @@ export function calculateStreak(
     .sort((a, b) => b.localeCompare(a)) // En yeniden en eskiye
 
   const logSet = new Set(routineLogs)
-  const refDate = parseYmdToDate(referenceDateStr)
+  const scheduledDays = routineSchedule ? getRoutineScheduledDays(routineSchedule) : ALL_WEEKDAYS
+  const isCustomSchedule = scheduledDays.length < 7
+  const scheduledDaysSet = new Set(scheduledDays)
+  const earliestLogDate = routineLogs.length > 0 ? routineLogs[routineLogs.length - 1] : referenceDateStr
 
   // 1. Güncel Streak Hesabı
   let currentStreak = 0
   let isCracked = false
   let isKintsugi = false
 
+  if (isCustomSchedule) {
+    const isRefScheduled = scheduledDaysSet.has(getIsoWeekday(referenceDateStr))
+    const anchorDate = isRefScheduled
+      ? referenceDateStr
+      : getPrevScheduledDate(referenceDateStr, scheduledDaysSet)
+    const prev1 = getPrevScheduledDate(anchorDate, scheduledDaysSet)
+    const prev2 = getPrevScheduledDate(prev1, scheduledDaysSet)
+
+    const completedAnchor = logSet.has(anchorDate) || (!isRefScheduled && logSet.has(referenceDateStr))
+    let checkDate: string
+
+    if (completedAnchor) {
+      currentStreak = 1
+      if (!logSet.has(prev1) && logSet.has(prev2)) {
+        isKintsugi = true
+      }
+      checkDate = prev1
+    } else if (logSet.has(prev1)) {
+      currentStreak = 0
+      checkDate = prev1
+    } else if (logSet.has(prev2)) {
+      isCracked = true
+      currentStreak = 0
+      checkDate = prev2
+    } else {
+      return {
+        currentStreak: 0,
+        longestStreak: calculateLongestStreak(routineLogs, routineSchedule),
+        isCracked: false,
+        isKintsugi: false,
+      }
+    }
+
+    let consecutiveMisses = 0
+    while (checkDate >= earliestLogDate) {
+      if (logSet.has(checkDate)) {
+        currentStreak++
+        consecutiveMisses = 0
+        checkDate = getPrevScheduledDate(checkDate, scheduledDaysSet)
+      } else {
+        consecutiveMisses++
+        if (consecutiveMisses >= 2) break
+        checkDate = getPrevScheduledDate(checkDate, scheduledDaysSet)
+      }
+    }
+
+    const longestStreak = Math.max(currentStreak, calculateLongestStreak(routineLogs, routineSchedule))
+    return { currentStreak, longestStreak, isCracked, isKintsugi }
+  }
+
+  const refDate = parseYmdToDate(referenceDateStr)
   const todayStr = referenceDateStr
   const yesterdayStr = formatDateToYmd(addDays(refDate, -1))
   const dayBeforeYesterdayStr = formatDateToYmd(addDays(refDate, -2))
@@ -289,13 +415,51 @@ export function calculateStreak(
   }
 }
 
-function calculateLongestStreak(sortedDatesDesc: string[]): number {
+function countMissedScheduledDaysBetween(
+  prevDateStr: string,
+  currDateStr: string,
+  scheduledDaysSet: Set<number>
+): number {
+  let cursor = addDays(parseYmdToDate(prevDateStr), 1)
+  const end = parseYmdToDate(currDateStr)
+  let missed = 0
+  while (cursor < end) {
+    if (scheduledDaysSet.has(getIsoWeekday(formatDateToYmd(cursor)))) {
+      missed++
+      if (missed >= 2) return missed
+    }
+    cursor = addDays(cursor, 1)
+  }
+  return missed
+}
+
+function calculateLongestStreak(
+  sortedDatesDesc: string[],
+  routineSchedule?: Pick<Routine, 'frequency' | 'target_days'>
+): number {
   if (sortedDatesDesc.length === 0) return 0
   const uniqueDates = Array.from(new Set(sortedDatesDesc)).sort((a, b) => a.localeCompare(b))
+  const scheduledDays = routineSchedule ? getRoutineScheduledDays(routineSchedule) : ALL_WEEKDAYS
+  const isCustomSchedule = scheduledDays.length < 7
+  const scheduledDaysSet = new Set(scheduledDays)
+
   let maxStreak = 1
   let current = 1
 
   for (let i = 1; i < uniqueDates.length; i++) {
+    if (isCustomSchedule) {
+      const missed = countMissedScheduledDaysBetween(uniqueDates[i - 1], uniqueDates[i], scheduledDaysSet)
+      if (missed === 0) {
+        current++
+        if (current > maxStreak) maxStreak = current
+      } else if (missed === 1) {
+        if (current > maxStreak) maxStreak = current
+      } else {
+        current = 1
+      }
+      continue
+    }
+
     const prev = parseYmdToDate(uniqueDates[i - 1])
     const curr = parseYmdToDate(uniqueDates[i])
     const diffDays = Math.round((curr.getTime() - prev.getTime()) / (1000 * 60 * 60 * 24))
@@ -335,7 +499,7 @@ export function calculateDailyCompletion(
   const activeRoutines = routines.filter((r) => {
     if (!r.is_active) return false
     const startDate = getRoutineStartDate(r)
-    return startDate <= targetDateStr
+    return startDate <= targetDateStr && isRoutineScheduledForDate(r, targetDateStr)
   })
 
   if (activeRoutines.length === 0) {
@@ -606,7 +770,7 @@ export function generateConstellationGraph(
     .filter((r) => {
       if (!r.is_active) return false
       const startDate = getRoutineStartDate(r)
-      return startDate <= targetDateStr
+      return startDate <= targetDateStr && isRoutineScheduledForDate(r, targetDateStr)
     })
     .sort((a, b) => a.order_index - b.order_index)
   const count = activeRoutines.length
@@ -869,6 +1033,7 @@ export function calculateRoutineConsistency(
 
     for (const ymd of windowDates) {
       if (ymd < startDate) continue
+      if (!isRoutineScheduledForDate(routine, ymd)) continue
       const status = logLookup.get(`${routine.id}::${ymd}`)
       if (status === 'frozen') continue
 
@@ -880,7 +1045,7 @@ export function calculateRoutineConsistency(
 
     const consistencyRate =
       eligibleDays > 0 ? Math.round((completedDays / eligibleDays) * 100) : 0
-    const streak = calculateStreak(routine.id, logs, todayStr)
+    const streak = calculateStreak(routine.id, logs, todayStr, routine)
 
     return {
       routineId: routine.id,

@@ -16,6 +16,10 @@ import {
   DAILY_COMPLETION_META,
   getRoutineStartDate,
   calculateRoutineConsistency,
+  getIsoWeekday,
+  getRoutineScheduledDays,
+  isRoutineScheduledForDate,
+  formatRoutineScheduleLabel,
 } from '@/lib/routines-engine'
 import { Routine, RoutineLog } from '@/types/database'
 
@@ -579,6 +583,94 @@ describe('Routines Engine Tests', () => {
     it('23. Aktif rutin yoksa boş özet döner', () => {
       const summary = calculateRoutineConsistency([], [], '2026-09-15', 30)
       expect(summary).toEqual({ items: [], overallRate: 0, bestStreak: 0 })
+    })
+  })
+
+  describe('Weekly & Custom Day Scheduling', () => {
+    it('24. isRoutineScheduledForDate daily, weekdays, weekends ve custom Pazar günlerini doğru kontrol eder', () => {
+      const daily = createRoutine({ frequency: 'daily', target_days: [1, 2, 3, 4, 5, 6, 7] })
+      const weekdays = createRoutine({ frequency: 'weekdays', target_days: [1, 2, 3, 4, 5] })
+      const weekends = createRoutine({ frequency: 'weekends', target_days: [6, 7] })
+      const sundayOnly = createRoutine({ frequency: 'custom', target_days: [7] })
+
+      // 2026-12-01 = Salı (2), 2026-11-29 = Pazar (7), 2026-11-28 = Cumartesi (6)
+      expect(getIsoWeekday('2026-12-01')).toBe(2)
+      expect(getIsoWeekday('2026-11-29')).toBe(7)
+      expect(getRoutineScheduledDays(sundayOnly)).toEqual([7])
+      expect(formatRoutineScheduleLabel(sundayOnly)).toBe('Paz')
+      expect(formatRoutineScheduleLabel(weekdays)).toBe('Hafta İçi')
+
+      expect(isRoutineScheduledForDate(daily, '2026-12-01')).toBe(true)
+      expect(isRoutineScheduledForDate(weekdays, '2026-12-01')).toBe(true)
+      expect(isRoutineScheduledForDate(weekdays, '2026-11-29')).toBe(false)
+      expect(isRoutineScheduledForDate(weekends, '2026-11-28')).toBe(true)
+      expect(isRoutineScheduledForDate(weekends, '2026-12-01')).toBe(false)
+      expect(isRoutineScheduledForDate(sundayOnly, '2026-12-01')).toBe(false)
+      expect(isRoutineScheduledForDate(sundayOnly, '2026-11-29')).toBe(true)
+    })
+
+    it('25. Pazar rutini Salı günü günlük tamamlama paydasına ve zaman bloğuna girmez, Pazar günü girer', () => {
+      const routines = [
+        createRoutine({ id: 'r-daily', time_block: 'evening', frequency: 'daily', created_at: '2026-11-01T00:00:00Z' }),
+        createRoutine({ id: 'r-sunday', time_block: 'evening', frequency: 'custom', target_days: [7], created_at: '2026-11-01T00:00:00Z' }),
+      ]
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-daily', log_date: '2026-12-01', status: 'completed' }),
+      ]
+
+      expect(filterRoutinesByTimeBlock(routines, 'evening', '2026-12-01').map((r) => r.id)).toEqual(['r-daily'])
+      expect(filterRoutinesByTimeBlock(routines, 'evening', '2026-11-29').map((r) => r.id)).toEqual(['r-daily', 'r-sunday'])
+
+      const tuesdayCompletion = calculateDailyCompletion(routines, logs, '2026-12-01')
+      expect(tuesdayCompletion.totalActive).toBe(1)
+      expect(tuesdayCompletion.percent).toBe(100)
+
+      const sundayCompletion = calculateDailyCompletion(routines, [], '2026-11-29')
+      expect(sundayCompletion.totalActive).toBe(2)
+      expect(sundayCompletion.percent).toBe(0)
+    })
+
+    it('26. Pazar rutini 3 Pazar üst üste yapıldığında aradaki günler seriyi kırmaz (Salı günü bile seri 3 kalır)', () => {
+      const sundayRoutine = createRoutine({
+        id: 'r-sunday',
+        frequency: 'custom',
+        target_days: [7],
+        created_at: '2026-11-01T00:00:00Z',
+      })
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-sunday', log_date: '2026-11-15', status: 'completed' }),
+        createLog({ id: 'l2', routine_id: 'r-sunday', log_date: '2026-11-22', status: 'completed' }),
+        createLog({ id: 'l3', routine_id: 'r-sunday', log_date: '2026-11-29', status: 'completed' }),
+      ]
+
+      const onSunday = calculateStreak('r-sunday', logs, '2026-11-29', sundayRoutine)
+      expect(onSunday.currentStreak).toBe(3)
+      expect(onSunday.longestStreak).toBe(3)
+
+      const onTuesday = calculateStreak('r-sunday', logs, '2026-12-01', sundayRoutine)
+      expect(onTuesday.currentStreak).toBe(3)
+      expect(onTuesday.longestStreak).toBe(3)
+    })
+
+    it('27. calculateRoutineConsistency yalnızca planlı günleri eligibleDays sayar', () => {
+      const sundayRoutine = createRoutine({
+        id: 'r-sunday',
+        frequency: 'custom',
+        target_days: [7],
+        created_at: '2026-11-01T00:00:00Z',
+      })
+      // 2026-11-02 (Pzt) .. 2026-12-01 (Sal) = 30 günde 4 Pazar var: 8, 15, 22, 29 Kasım
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-sunday', log_date: '2026-11-15', status: 'completed' }),
+        createLog({ id: 'l2', routine_id: 'r-sunday', log_date: '2026-11-22', status: 'completed' }),
+        createLog({ id: 'l3', routine_id: 'r-sunday', log_date: '2026-11-29', status: 'completed' }),
+      ]
+
+      const summary = calculateRoutineConsistency([sundayRoutine], logs, '2026-12-01', 30)
+      expect(summary.items[0].eligibleDays).toBe(4)
+      expect(summary.items[0].completedDays).toBe(3)
+      expect(summary.items[0].consistencyRate).toBe(75)
+      expect(summary.items[0].currentStreak).toBe(3)
     })
   })
 })

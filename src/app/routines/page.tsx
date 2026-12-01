@@ -17,6 +17,7 @@ import {
   FileText,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Check,
   Target,
   Snowflake,
@@ -49,7 +50,35 @@ import {
   parseYmdToDate,
   DAILY_COMPLETION_META,
   getRoutineStartDate,
+  getRoutineScheduledDays,
+  isRoutineScheduledForDate,
+  formatRoutineScheduleLabel,
 } from '@/lib/routines-engine'
+
+const SCHEDULE_PRESETS: Array<{ id: Routine['frequency']; label: string; days: number[] }> = [
+  { id: 'daily', label: 'Her Gün', days: [1, 2, 3, 4, 5, 6, 7] },
+  { id: 'weekdays', label: 'Hafta İçi', days: [1, 2, 3, 4, 5] },
+  { id: 'weekends', label: 'Hafta Sonu', days: [6, 7] },
+  { id: 'custom', label: 'Özel Günler', days: [] },
+]
+
+const WEEKDAY_BUTTONS: Array<{ day: number; label: string }> = [
+  { day: 1, label: 'Pzt' },
+  { day: 2, label: 'Sal' },
+  { day: 3, label: 'Çar' },
+  { day: 4, label: 'Per' },
+  { day: 5, label: 'Cum' },
+  { day: 6, label: 'Cmt' },
+  { day: 7, label: 'Paz' },
+]
+
+function inferFrequencyFromDays(days: number[]): Routine['frequency'] {
+  const sorted = [...days].sort((a, b) => a - b)
+  if (sorted.length === 7) return 'daily'
+  if (sorted.length === 5 && sorted.every((d, i) => d === i + 1)) return 'weekdays'
+  if (sorted.length === 2 && sorted[0] === 6 && sorted[1] === 7) return 'weekends'
+  return 'custom'
+}
 
 function notifyRoutinesChanged() {
   if (typeof window !== 'undefined') {
@@ -75,6 +104,7 @@ function RoutinesPageContent() {
 
   // Mobil takvim & tutarlılık aç/kapa
   const [showInsightsOnMobile, setShowInsightsOnMobile] = useState(false)
+  const [showOtherDaysRoutines, setShowOtherDaysRoutines] = useState(false)
 
   // Modal Durumları
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -90,7 +120,8 @@ function RoutinesPageContent() {
     title: '',
     icon: 'sun',
     time_block: 'morning' as TimeBlock,
-    frequency: 'daily',
+    frequency: 'daily' as Routine['frequency'],
+    target_days: [1, 2, 3, 4, 5, 6, 7] as number[],
     target_duration_minutes: 15,
     minimum_effective_dose: '',
     start_date: formatDateToYmd(new Date()),
@@ -245,6 +276,7 @@ function RoutinesPageContent() {
       icon: 'sun',
       time_block: getCurrentTimeBlock(),
       frequency: 'daily',
+      target_days: [1, 2, 3, 4, 5, 6, 7],
       target_duration_minutes: 15,
       minimum_effective_dose: '',
       start_date: selectedDate || formatDateToYmd(new Date()),
@@ -254,11 +286,13 @@ function RoutinesPageContent() {
 
   function handleOpenEditModal(r: Routine) {
     setEditingRoutine(r)
+    const scheduledDays = getRoutineScheduledDays(r)
     setFormData({
       title: r.title,
       icon: r.icon,
       time_block: r.time_block as TimeBlock,
-      frequency: r.frequency,
+      frequency: inferFrequencyFromDays(scheduledDays),
+      target_days: scheduledDays,
       target_duration_minutes: r.target_duration_minutes || 15,
       minimum_effective_dose: r.minimum_effective_dose || '',
       start_date: getRoutineStartDate(r),
@@ -282,13 +316,16 @@ function RoutinesPageContent() {
         ? new Date(formData.start_date + 'T00:00:00Z').toISOString()
         : (editingRoutine?.created_at || new Date().toISOString())
 
+      const normalizedDays =
+        formData.target_days.length > 0 ? [...formData.target_days].sort((a, b) => a - b) : [1, 2, 3, 4, 5, 6, 7]
+
       const routinePayload = {
         user_id: user.id,
         title: formData.title.trim(),
         icon: formData.icon || 'sparkles',
         time_block: formData.time_block,
-        frequency: formData.frequency as any,
-        target_days: editingRoutine?.target_days || [1, 2, 3, 4, 5, 6, 7],
+        frequency: inferFrequencyFromDays(normalizedDays),
+        target_days: normalizedDays,
         target_duration_minutes: Number(formData.target_duration_minutes) || 15,
         minimum_effective_dose: formData.minimum_effective_dose.trim() || null,
         is_active: editingRoutine?.is_active ?? true,
@@ -654,7 +691,8 @@ function RoutinesPageContent() {
                     )
                     const isFrozen = todayLog?.status === 'frozen'
                     const isCompleted = !!todayLog && !isFrozen
-                    const streak = calculateStreak(routine.id, routineLogs, selectedDate)
+                    const streak = calculateStreak(routine.id, routineLogs, selectedDate, routine)
+                    const scheduleLabel = formatRoutineScheduleLabel(routine)
 
                     return (
                       <div
@@ -737,6 +775,15 @@ function RoutinesPageContent() {
                                 >
                                   <AlertTriangle className="h-3 w-3" />
                                   Seri riskte
+                                </Badge>
+                              )}
+
+                              {scheduleLabel !== 'Her Gün' && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] px-1.5 py-0 border-border/70 bg-muted/40 text-muted-foreground"
+                                >
+                                  {scheduleLabel}
                                 </Badge>
                               )}
                             </div>
@@ -885,6 +932,90 @@ function RoutinesPageContent() {
                     )
                   })}
                 </div>
+              </div>
+            )
+          })()}
+
+          {/* Diğer Günlerin Rutinleri (Seçili günde planlı olmayan aktif rutinler) */}
+          {(() => {
+            const otherDayRoutines = routines.filter(
+              (r) =>
+                r.is_active &&
+                getRoutineStartDate(r) <= selectedDate &&
+                !isRoutineScheduledForDate(r, selectedDate)
+            )
+            if (otherDayRoutines.length === 0) return null
+
+            return (
+              <div className="pt-3 border-t border-border/40">
+                <button
+                  type="button"
+                  onClick={() => setShowOtherDaysRoutines((prev) => !prev)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/40 text-xs font-medium text-muted-foreground transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground/80" />
+                    <span>Diğer Günlerin Rutinleri ({otherDayRoutines.length})</span>
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${showOtherDaysRoutines ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {showOtherDaysRoutines && (
+                  <div className="space-y-2 mt-2.5">
+                    {otherDayRoutines.map((routine) => (
+                      <div
+                        key={routine.id}
+                        className="group flex items-center justify-between p-3 rounded-xl border border-border/60 bg-card/40 opacity-80 hover:opacity-100 transition-all"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="p-1.5 rounded-md bg-muted/60 text-foreground border border-border/40 shrink-0">
+                            <DynamicIcon name={routine.icon} className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-semibold text-foreground/90 truncate">
+                                {routine.title}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] px-1.5 py-0 border-primary/30 text-primary bg-primary/5"
+                              >
+                                {formatRoutineScheduleLabel(routine)}
+                              </Badge>
+                            </div>
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {TIME_BLOCK_META[routine.time_block as TimeBlock]?.label} •{' '}
+                              {routine.target_duration_minutes || 15} dk
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(routine)}
+                            className="h-8 w-8 min-h-[32px] min-w-[32px] rounded-md hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center"
+                            aria-label={`"${routine.title}" rutinini düzenle`}
+                            title="Rutini Düzenle"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRoutineToDelete({ id: routine.id, title: routine.title })}
+                            className="h-8 w-8 min-h-[32px] min-w-[32px] rounded-md hover:bg-rose-500/10 text-muted-foreground hover:text-rose-400 flex items-center justify-center"
+                            aria-label={`"${routine.title}" rutinini sil`}
+                            title="Rutini Sil"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })()}
@@ -1124,6 +1255,77 @@ function RoutinesPageContent() {
                 }
                 required
               />
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-muted-foreground">Sıklık & Planlı Günler</span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {SCHEDULE_PRESETS.map((preset) => {
+                  const isActivePreset = formData.frequency === preset.id
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        if (preset.id === 'custom') {
+                          setFormData((prev) => ({ ...prev, frequency: 'custom' }))
+                          return
+                        }
+                        setFormData((prev) => ({
+                          ...prev,
+                          frequency: preset.id,
+                          target_days: [...preset.days],
+                        }))
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                        isActivePreset
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background/70 text-muted-foreground hover:text-foreground border border-border/60'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5 pt-1">
+              {WEEKDAY_BUTTONS.map(({ day, label }) => {
+                const selected = formData.target_days.includes(day)
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => {
+                        const exists = prev.target_days.includes(day)
+                        if (exists && prev.target_days.length === 1) {
+                          return prev
+                        }
+                        const nextDays = exists
+                          ? prev.target_days.filter((d) => d !== day)
+                          : [...prev.target_days, day].sort((a, b) => a - b)
+                        return {
+                          ...prev,
+                          target_days: nextDays,
+                          frequency: inferFrequencyFromDays(nextDays),
+                        }
+                      })
+                    }}
+                    aria-pressed={selected}
+                    className={`h-8 rounded-md text-xs font-semibold transition-all border ${
+                      selected
+                        ? 'bg-primary/20 border-primary text-primary'
+                        : 'bg-background/50 border-border/60 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
             </div>
           </div>
 

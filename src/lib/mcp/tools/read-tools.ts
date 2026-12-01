@@ -12,6 +12,10 @@ import {
   summarizeYearlyGoals,
 } from '@/lib/goals-engine'
 import {
+  getRoutineStartDate,
+  isRoutineScheduledForDate,
+} from '@/lib/routines-engine'
+import {
   buildMonthlySpendingMatrix,
   groupUncategorizedMerchants,
 } from '@/lib/spending-categories'
@@ -192,7 +196,11 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
             .eq('user_id', uid)
             .eq('plan_date', today)
             .order('plan_time', { ascending: true }),
-          ctx.supabase.from('routines').select('id, title, time_block, is_active').eq('user_id', uid).eq('is_active', true),
+          ctx.supabase
+            .from('routines')
+            .select('id, title, time_block, frequency, target_days, is_active, created_at')
+            .eq('user_id', uid)
+            .eq('is_active', true),
           ctx.supabase.from('routine_logs').select('routine_id, status').eq('user_id', uid).eq('log_date', today),
           ctx.supabase
             .from('debt_installments')
@@ -219,12 +227,14 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
         const unconvertedForeignDebts = extractUnconvertedForeignDebts(debts)
 
         const routineLogsMap = new Map((logsRes.data || []).map((l) => [l.routine_id, l.status]))
-        const routines = (routinesRes.data || []).map((r) => ({
-          id: r.id,
-          title: r.title,
-          time_block: r.time_block,
-          today_status: routineLogsMap.get(r.id) || 'pending',
-        }))
+        const routines = (routinesRes.data || [])
+          .filter((r) => getRoutineStartDate(r) <= today && isRoutineScheduledForDate(r, today))
+          .map((r) => ({
+            id: r.id,
+            title: r.title,
+            time_block: r.time_block,
+            today_status: routineLogsMap.get(r.id) || 'pending',
+          }))
 
         const upcomingCardDueDates = cards
           .filter((c) => c.due_date && c.due_date >= today && c.due_date <= horizonYmd && Number(c.current_debt) > 0)
@@ -409,6 +419,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
           const logByRoutine = new Map((logsRes.data || []).map((l) => [l.routine_id, l]))
           const routines = (routinesRes.data || []).map((r) => ({
             ...r,
+            scheduled_for_date: getRoutineStartDate(r) <= routineDate && isRoutineScheduledForDate(r, routineDate),
             log: logByRoutine.get(r.id) || null,
           }))
 

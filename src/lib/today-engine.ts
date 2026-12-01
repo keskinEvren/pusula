@@ -11,6 +11,7 @@ import {
   calculateDailyCompletion,
   formatDateToYmd,
   getRoutineStartDate,
+  isRoutineScheduledForDate,
   parseYmdToDate,
   type TimeBlock,
 } from '@/lib/routines-engine'
@@ -141,9 +142,14 @@ export function buildTodaySnapshot({
   const completedToday = todayCompleted.length
   const agendaPercent = totalToday > 0 ? Math.round((completedToday / totalToday) * 100) : 0
 
-  // 2. Routines: Active up to todayStr, sorted by time block & order_index
+  // 2. Routines: Active & scheduled for todayStr, sorted by time block & order_index
   const activeForToday = routines
-    .filter((r) => r.is_active && getRoutineStartDate(r) <= todayStr)
+    .filter(
+      (r) =>
+        r.is_active &&
+        getRoutineStartDate(r) <= todayStr &&
+        isRoutineScheduledForDate(r, todayStr)
+    )
     .sort((a, b) => {
       const blockCmp = TIME_BLOCK_ORDER[a.time_block] - TIME_BLOCK_ORDER[b.time_block]
       if (blockCmp !== 0) return blockCmp

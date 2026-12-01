@@ -493,4 +493,40 @@ describe('today-engine', () => {
     ])
     expect(weekly.existingWeeklyRetro?.id).toBe('j-retro-cur')
   })
+
+  it('özel günlü (Pazar) rutini hafta içi Bugün listesine almaz, Pazar günü alır', () => {
+    const routines: Routine[] = [
+      makeRoutine({ id: 'r-daily', title: 'Günlük Rutin', frequency: 'daily' }),
+      makeRoutine({
+        id: 'r-sunday',
+        title: 'Haftalık Finans Kontrolü',
+        frequency: 'custom',
+        target_days: [7],
+      }),
+    ]
+
+    // 2026-11-26 = Perşembe
+    const thursdaySnap = buildTodaySnapshot({
+      todayStr: '2026-11-26',
+      agendaItems: [],
+      routines,
+      routineLogs: [],
+      projects: [],
+      journalEntries: [],
+    })
+    expect(thursdaySnap.routines.activeForToday.map((r) => r.id)).toEqual(['r-daily'])
+    expect(thursdaySnap.routines.totalDue).toBe(1)
+
+    // 2026-11-29 = Pazar
+    const sundaySnap = buildTodaySnapshot({
+      todayStr: '2026-11-29',
+      agendaItems: [],
+      routines,
+      routineLogs: [],
+      projects: [],
+      journalEntries: [],
+    })
+    expect(sundaySnap.routines.activeForToday.map((r) => r.id)).toEqual(['r-daily', 'r-sunday'])
+    expect(sundaySnap.routines.totalDue).toBe(2)
+  })
 })
