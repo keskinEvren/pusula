@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { AgendaItemUpdate, YearlyGoalUpdate } from '@/types/database'
+import type { AgendaItemUpdate, Database, YearlyGoalUpdate } from '@/types/database'
+
+type RoutineUpdate = Database['public']['Tables']['routines']['Update']
 import { countWords } from '@/lib/journal-engine'
 import { withMcpAudit } from '../audit'
 import { getTodayIstanbulYmd } from '../finance-guardrails'
@@ -219,6 +221,107 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
 
           if (error) return { result: mcpErr(error.message), errorMessage: error.message }
           return { result: mcpOk({ success: true, agenda_item: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_routine',
+    {
+      title: 'Rutin Ekle veya Güncelle',
+      description:
+        'Yeni bir günlük/haftalık rutin oluşturur ya da id verilmişse mevcut rutini günceller veya pasife alır.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional().describe('Varsa mevcut rutini günceller, yoksa yeni oluşturur'),
+        title: z.string().min(1).max(160).optional(),
+        icon: z.string().max(40).optional(),
+        time_block: z.enum(['morning', 'afternoon', 'evening', 'night']).optional(),
+        frequency: z.enum(['daily', 'weekdays', 'weekends', 'custom']).optional(),
+        target_days: z
+          .array(z.number().int().min(1).max(7))
+          .max(7)
+          .nullable()
+          .optional()
+          .describe('ISO gün numaraları (1=Pzt ... 7=Paz)'),
+        target_duration_minutes: z.number().int().min(0).max(600).nullable().optional(),
+        minimum_effective_dose: z.string().max(300).nullable().optional(),
+        identity_persona: z.string().max(120).nullable().optional(),
+        is_active: z.boolean().optional(),
+        order_index: z.number().int().min(0).max(1000).optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_routine', scope: 'write:life', input: args, entityType: 'routine' },
+        async () => {
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: RoutineUpdate = { updated_at: nowIso }
+            if (args.title !== undefined) updatePayload.title = args.title.trim()
+            if (args.icon !== undefined) updatePayload.icon = args.icon.trim() || 'sparkles'
+            if (args.time_block !== undefined) updatePayload.time_block = args.time_block
+            if (args.frequency !== undefined) updatePayload.frequency = args.frequency
+            if (args.target_days !== undefined) updatePayload.target_days = args.target_days
+            if (args.target_duration_minutes !== undefined) {
+              updatePayload.target_duration_minutes = args.target_duration_minutes
+            }
+            if (args.minimum_effective_dose !== undefined) {
+              updatePayload.minimum_effective_dose = args.minimum_effective_dose?.trim() || null
+            }
+            if (args.identity_persona !== undefined) {
+              updatePayload.identity_persona = args.identity_persona?.trim() || null
+            }
+            if (args.is_active !== undefined) updatePayload.is_active = args.is_active
+            if (args.order_index !== undefined) updatePayload.order_index = args.order_index
+
+            const { data, error } = await ctx.supabase
+              .from('routines')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Rutin bulunamadı.'), errorMessage: 'Rutin bulunamadı.' }
+            return { result: mcpOk({ success: true, routine: data }), entityId: data.id }
+          }
+
+          if (!args.title?.trim()) {
+            return { result: mcpErr('Yeni rutin için title zorunludur.'), errorMessage: 'title zorunludur.' }
+          }
+
+          const freq = args.frequency ?? 'daily'
+          const defaultTargetDays =
+            freq === 'weekdays'
+              ? [1, 2, 3, 4, 5]
+              : freq === 'weekends'
+                ? [6, 7]
+                : [1, 2, 3, 4, 5, 6, 7]
+
+          const { data, error } = await ctx.supabase
+            .from('routines')
+            .insert({
+              user_id: ctx.userId,
+              title: args.title.trim(),
+              icon: args.icon?.trim() || 'sparkles',
+              time_block: args.time_block ?? 'morning',
+              frequency: freq,
+              target_days: args.target_days === undefined ? defaultTargetDays : args.target_days,
+              target_duration_minutes: args.target_duration_minutes ?? null,
+              minimum_effective_dose: args.minimum_effective_dose?.trim() || null,
+              identity_persona: args.identity_persona?.trim() || null,
+              is_active: args.is_active ?? true,
+              order_index: args.order_index ?? 0,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, routine: data }), entityId: data.id }
         }
       )
   )

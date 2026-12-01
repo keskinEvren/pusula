@@ -33,6 +33,12 @@ function buildMockAdminSupabase(options: {
   const insertedAudits: Array<Record<string, unknown>> = []
   const insertedProjects: Array<Record<string, unknown>> = []
   const insertedGoals: Array<Record<string, unknown>> = []
+  const insertedRoutines: Array<Record<string, unknown>> = []
+  const insertedAccounts: Array<Record<string, unknown>> = []
+  const insertedIncomes: Array<Record<string, unknown>> = []
+  const insertedInvestments: Array<Record<string, unknown>> = []
+  const insertedCards: Array<Record<string, unknown>> = []
+  const updatedRows: Array<{ table: string; filters: Record<string, unknown>; row: Record<string, unknown> }> = []
   const insertedIdempotency: Array<Record<string, unknown>> = []
   const insertedDebts: Array<Record<string, unknown>> = []
   const insertedInstallments: Array<Record<string, unknown>> = []
@@ -43,6 +49,7 @@ function buildMockAdminSupabase(options: {
     const filters: Record<string, unknown> = {}
     let deleting = false
     let debtUpdate: Record<string, unknown> | undefined
+    let currentUpdate: Record<string, unknown> | undefined
     const builder: any = {
       select: () => builder,
       eq: (col: string, val: unknown) => {
@@ -69,6 +76,11 @@ function buildMockAdminSupabase(options: {
         if (table === 'mcp_audit_logs') insertedAudits.push(row)
         if (table === 'projects') insertedProjects.push(row)
         if (table === 'yearly_goals') insertedGoals.push(row)
+        if (table === 'routines') insertedRoutines.push(row)
+        if (table === 'accounts') insertedAccounts.push(row)
+        if (table === 'incomes') insertedIncomes.push(row)
+        if (table === 'investments') insertedInvestments.push(row)
+        if (table === 'credit_cards') insertedCards.push(row)
         if (table === 'debts') insertedDebts.push(row)
         return {
           select: () => ({
@@ -85,6 +97,7 @@ function buildMockAdminSupabase(options: {
         return Promise.resolve({ data: row, error: null })
       },
       update: (row: Record<string, unknown>) => {
+        currentUpdate = row
         if (table === 'debts') debtUpdate = row
         return builder
       },
@@ -100,6 +113,10 @@ function buildMockAdminSupabase(options: {
         throw new Error(`Unexpected single row query for ${table}`)
       },
       maybeSingle: async () => {
+        if (currentUpdate) {
+          updatedRows.push({ table, filters: { ...filters }, row: currentUpdate })
+          return { data: { id: filters.id || 'updated-id-1', user_id: filters.user_id, ...currentUpdate }, error: null }
+        }
         if (table === 'mcp_api_tokens') return { data: options.tokenRow ?? null, error: null }
         if (table === 'mcp_user_settings') return { data: options.settingsRow ?? null, error: null }
         if (table === 'mcp_idempotency_keys') return { data: options.idempotencyRow ?? null, error: null }
@@ -127,6 +144,12 @@ function buildMockAdminSupabase(options: {
     insertedAudits,
     insertedProjects,
     insertedGoals,
+    insertedRoutines,
+    insertedAccounts,
+    insertedIncomes,
+    insertedInvestments,
+    insertedCards,
+    updatedRows,
     insertedIdempotency,
     insertedDebts,
     insertedInstallments,
@@ -584,5 +607,113 @@ describe('MCP debt tools', () => {
     expect(applied.success).toBe(true)
     expect(applied.category).toBe('Yeme & İçme')
     expect(applied.raw_pattern).toBe('NEVMEKAN')
+  })
+
+  it('registers and executes upsert_routine, upsert_account, upsert_income, upsert_investment, upsert_credit_card, and update_debt with scope enforcement', async ({ onTestFinished }) => {
+    const existingDebt = {
+      id: debtId,
+      user_id: userId,
+      type: 'Alacak',
+      person_or_entity: 'Hızır Global AŞ',
+      category: 'Maaş',
+      entity_scope: 'personal',
+      principal: 100000,
+      past_payments: 20000,
+      remaining: 80000,
+      status: 'Açık',
+    }
+
+    onTestFinished(await connect({ debtRow: existingDebt }, ['read']))
+    const { tools } = await client.listTools()
+    const toolNames = tools.map((t) => t.name)
+    expect(toolNames).toEqual(
+      expect.arrayContaining([
+        'upsert_routine',
+        'upsert_account',
+        'upsert_income',
+        'upsert_investment',
+        'upsert_credit_card',
+        'update_debt',
+      ])
+    )
+
+    const deniedRoutine = await client.callTool({
+      name: 'upsert_routine',
+      arguments: { title: 'İzinsiz Rutin' },
+    })
+    expect(deniedRoutine.isError).toBe(true)
+
+    const closeFull = await connect(
+      { debtRow: existingDebt },
+      ['read', 'write:life', 'write:finance']
+    )
+    onTestFinished(closeFull)
+
+    const routineRes = parseSuccess(
+      await client.callTool({
+        name: 'upsert_routine',
+        arguments: {
+          title: 'Haftalık Finans Kontrolü',
+          time_block: 'evening',
+          frequency: 'custom',
+          target_days: [7],
+          target_duration_minutes: 10,
+          identity_persona: 'Cash Maker Evren',
+        },
+      })
+    ) as { success: boolean; routine: Record<string, unknown> }
+    expect(routineRes.success).toBe(true)
+    expect(routineRes.routine.target_days).toEqual([7])
+    expect(db.insertedRoutines).toHaveLength(1)
+
+    const accRes = parseSuccess(
+      await client.callTool({
+        name: 'upsert_account',
+        arguments: { name: 'Vakıf Katılım', balance: 85000.456 },
+      })
+    ) as { success: boolean; account: Record<string, unknown> }
+    expect(accRes.success).toBe(true)
+    expect(accRes.account.balance).toBe(85000.46)
+    expect(db.insertedAccounts).toHaveLength(1)
+
+    const incRes = parseSuccess(
+      await client.callTool({
+        name: 'upsert_income',
+        arguments: { title: 'Maaş', amount: 55000, payday: 5 },
+      })
+    ) as { success: boolean; income: Record<string, unknown> }
+    expect(incRes.success).toBe(true)
+    expect(incRes.income.amount).toBe(55000)
+    expect(db.insertedIncomes).toHaveLength(1)
+
+    const invRes = parseSuccess(
+      await client.callTool({
+        name: 'upsert_investment',
+        arguments: { name: 'Gram Altın', symbol: 'XAU', category: 'Emtia', quantity: 10, unit_cost: 2900, current_price: 3100 },
+      })
+    ) as { success: boolean; investment: Record<string, unknown> }
+    expect(invRes.success).toBe(true)
+    expect(invRes.investment.last_price_updated_at).toBeTruthy()
+    expect(db.insertedInvestments).toHaveLength(1)
+
+    const cardRes = parseSuccess(
+      await client.callTool({
+        name: 'upsert_credit_card',
+        arguments: { bank: 'Enpara', card_name: 'Kredi Kartı', last_four: '2039', current_debt: 10305.16 },
+      })
+    ) as { success: boolean; credit_card: Record<string, unknown> }
+    expect(cardRes.success).toBe(true)
+    expect(cardRes.credit_card.current_debt).toBe(10305.16)
+    expect(db.insertedCards).toHaveLength(1)
+
+    const debtRes = parseSuccess(
+      await client.callTool({
+        name: 'update_debt',
+        arguments: { id: debtId, past_payments: 100000 },
+      })
+    ) as { success: boolean; debt: Record<string, unknown> }
+    expect(debtRes.success).toBe(true)
+    expect(debtRes.debt.remaining).toBe(0)
+    expect(debtRes.debt.status).toBe('Kapatıldı')
   })
 })

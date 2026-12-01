@@ -21,6 +21,14 @@ import {
 import { mcpErr, mcpOk, type McpAuthContext } from '../types'
 
 const AnalysisGroupSchema = z.enum(['Kişisel', 'İş', 'Finansman', 'Hariç'])
+const EntityScopeSchema = z.enum(['personal', 'startup', 'shared'])
+const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+type AccountUpdate = Database['public']['Tables']['accounts']['Update']
+type IncomeUpdate = Database['public']['Tables']['incomes']['Update']
+type InvestmentUpdate = Database['public']['Tables']['investments']['Update']
+type CreditCardUpdate = Database['public']['Tables']['credit_cards']['Update']
+type DebtUpdate = Database['public']['Tables']['debts']['Update']
 
 export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
   server.registerTool(
@@ -821,6 +829,438 @@ export function registerFinanceTools(server: McpServer, ctx: McpAuthContext) {
             }),
             entityId: savedRuleId,
           }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_account',
+    {
+      title: 'Hesap Ekle veya Güncelle',
+      description:
+        'Yeni banka/nakit hesabı oluşturur veya id verilmişse mevcut hesabın bakiye, kapsam, tür ve notunu manuel günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional(),
+        name: z.string().min(1).max(140).optional(),
+        type: z.string().min(1).max(60).optional(),
+        entity_scope: EntityScopeSchema.optional(),
+        balance: z.number().optional(),
+        balance_as_of: IsoDateSchema.nullable().optional(),
+        note: z.string().max(500).nullable().optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_account', scope: 'write:finance', input: args, entityType: 'account' },
+        async () => {
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: AccountUpdate = { updated_at: nowIso }
+            if (args.name !== undefined) updatePayload.name = args.name.trim()
+            if (args.type !== undefined) updatePayload.type = args.type.trim() || 'vadesiz'
+            if (args.entity_scope !== undefined) updatePayload.entity_scope = args.entity_scope
+            if (args.balance !== undefined) {
+              updatePayload.balance = round2(args.balance)
+              if (args.balance_as_of === undefined) {
+                updatePayload.balance_as_of = getTodayIstanbulYmd()
+              }
+            }
+            if (args.balance_as_of !== undefined) updatePayload.balance_as_of = args.balance_as_of
+            if (args.note !== undefined) updatePayload.note = args.note?.trim() || null
+
+            const { data, error } = await ctx.supabase
+              .from('accounts')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Hesap bulunamadı.'), errorMessage: 'Hesap bulunamadı.' }
+            return { result: mcpOk({ success: true, account: data }), entityId: data.id }
+          }
+
+          if (!args.name?.trim()) {
+            return { result: mcpErr('Yeni hesap için name zorunludur.'), errorMessage: 'name zorunludur.' }
+          }
+
+          const { data, error } = await ctx.supabase
+            .from('accounts')
+            .insert({
+              user_id: ctx.userId,
+              name: args.name.trim(),
+              type: args.type?.trim() || 'vadesiz',
+              entity_scope: args.entity_scope ?? 'personal',
+              balance: round2(args.balance ?? 0),
+              balance_as_of: args.balance_as_of === undefined ? getTodayIstanbulYmd() : args.balance_as_of,
+              note: args.note?.trim() || null,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, account: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_income',
+    {
+      title: 'Düzenli Gelir Tanımı Ekle veya Güncelle',
+      description:
+        'Aylık veya periyodik gelir tanımı (maaş, ek mesai, yan gelir vb.) oluşturur ya da id verilmişse günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional(),
+        title: z.string().min(1).max(160).optional(),
+        category: z.string().min(1).max(80).optional(),
+        income_type: z.enum(['Sabit', 'Değişken']).optional(),
+        entity_scope: EntityScopeSchema.optional(),
+        project_id: z.string().uuid().nullable().optional(),
+        amount: z.number().min(0).optional(),
+        currency: z.string().min(1).max(10).optional(),
+        period: z.string().min(1).max(40).optional(),
+        payday: z.number().int().min(1).max(31).nullable().optional(),
+        status: z.enum(['Aktif', 'Pasif']).optional(),
+        note: z.string().max(500).nullable().optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_income', scope: 'write:finance', input: args, entityType: 'income' },
+        async () => {
+          if (args.project_id) {
+            const { data: project } = await ctx.supabase
+              .from('projects')
+              .select('id')
+              .eq('id', args.project_id)
+              .eq('user_id', ctx.userId)
+              .maybeSingle()
+            if (!project) {
+              return { result: mcpErr('Belirtilen proje bulunamadı.'), errorMessage: 'Belirtilen proje bulunamadı.' }
+            }
+          }
+
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: IncomeUpdate = { updated_at: nowIso }
+            if (args.title !== undefined) updatePayload.title = args.title.trim()
+            if (args.category !== undefined) updatePayload.category = args.category.trim() || 'Maaş & Ücret'
+            if (args.income_type !== undefined) updatePayload.income_type = args.income_type
+            if (args.entity_scope !== undefined) updatePayload.entity_scope = args.entity_scope
+            if (args.project_id !== undefined) updatePayload.project_id = args.project_id
+            if (args.amount !== undefined) updatePayload.amount = round2(args.amount)
+            if (args.currency !== undefined) updatePayload.currency = args.currency.trim() || 'TRY'
+            if (args.period !== undefined) updatePayload.period = args.period.trim() || 'Aylık'
+            if (args.payday !== undefined) updatePayload.payday = args.payday
+            if (args.status !== undefined) updatePayload.status = args.status
+            if (args.note !== undefined) updatePayload.note = args.note?.trim() || null
+
+            const { data, error } = await ctx.supabase
+              .from('incomes')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Gelir tanımı bulunamadı.'), errorMessage: 'Gelir tanımı bulunamadı.' }
+            return { result: mcpOk({ success: true, income: data }), entityId: data.id }
+          }
+
+          if (!args.title?.trim()) {
+            return { result: mcpErr('Yeni gelir tanımı için title zorunludur.'), errorMessage: 'title zorunludur.' }
+          }
+
+          const { data, error } = await ctx.supabase
+            .from('incomes')
+            .insert({
+              user_id: ctx.userId,
+              title: args.title.trim(),
+              category: args.category?.trim() || 'Maaş & Ücret',
+              income_type: args.income_type ?? 'Sabit',
+              entity_scope: args.entity_scope ?? 'personal',
+              project_id: args.project_id ?? null,
+              amount: round2(args.amount ?? 0),
+              currency: args.currency?.trim() || 'TRY',
+              period: args.period?.trim() || 'Aylık',
+              payday: args.payday ?? null,
+              status: args.status ?? 'Aktif',
+              note: args.note?.trim() || null,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, income: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_investment',
+    {
+      title: 'Yatırım Varlığı Ekle veya Güncelle',
+      description:
+        'Altın, döviz, fon, hisse veya kripto yatırım varlığı ekler ya da id verilmişse miktar, maliyet ve güncel fiyatı günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional(),
+        name: z.string().min(1).max(160).optional(),
+        symbol: z.string().max(30).nullable().optional(),
+        category: z.string().min(1).max(80).optional(),
+        entity_scope: EntityScopeSchema.optional(),
+        institution: z.string().max(120).nullable().optional(),
+        quantity: z.number().min(0).optional(),
+        unit_cost: z.number().min(0).optional(),
+        current_price: z.number().min(0).optional(),
+        currency: z.string().min(1).max(10).optional(),
+        note: z.string().max(500).nullable().optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_investment', scope: 'write:finance', input: args, entityType: 'investment' },
+        async () => {
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: InvestmentUpdate = { updated_at: nowIso }
+            if (args.name !== undefined) updatePayload.name = args.name.trim()
+            if (args.symbol !== undefined) updatePayload.symbol = args.symbol?.trim() || null
+            if (args.category !== undefined) updatePayload.category = args.category.trim()
+            if (args.entity_scope !== undefined) updatePayload.entity_scope = args.entity_scope
+            if (args.institution !== undefined) updatePayload.institution = args.institution?.trim() || null
+            if (args.quantity !== undefined) updatePayload.quantity = args.quantity
+            if (args.unit_cost !== undefined) updatePayload.unit_cost = args.unit_cost
+            if (args.current_price !== undefined) {
+              updatePayload.current_price = args.current_price
+              updatePayload.last_price_updated_at = nowIso
+            }
+            if (args.currency !== undefined) updatePayload.currency = args.currency.trim() || 'TRY'
+            if (args.note !== undefined) updatePayload.note = args.note?.trim() || null
+
+            const { data, error } = await ctx.supabase
+              .from('investments')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Yatırım varlığı bulunamadı.'), errorMessage: 'Yatırım varlığı bulunamadı.' }
+            return { result: mcpOk({ success: true, investment: data }), entityId: data.id }
+          }
+
+          if (!args.name?.trim() || !args.category?.trim()) {
+            return {
+              result: mcpErr('Yeni yatırım varlığı için name ve category zorunludur.'),
+              errorMessage: 'name ve category zorunludur.',
+            }
+          }
+
+          const unitCost = args.unit_cost ?? 0
+          const currentPrice = args.current_price ?? unitCost
+
+          const { data, error } = await ctx.supabase
+            .from('investments')
+            .insert({
+              user_id: ctx.userId,
+              name: args.name.trim(),
+              symbol: args.symbol?.trim() || null,
+              category: args.category.trim(),
+              entity_scope: args.entity_scope ?? 'personal',
+              institution: args.institution?.trim() || null,
+              quantity: args.quantity ?? 0,
+              unit_cost: unitCost,
+              current_price: currentPrice,
+              currency: args.currency?.trim() || 'TRY',
+              last_price_updated_at: args.current_price !== undefined ? nowIso : null,
+              note: args.note?.trim() || null,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, investment: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'upsert_credit_card',
+    {
+      title: 'Kredi Kartı Ekle veya Güncelle',
+      description:
+        'Yeni kredi kartı ekler veya id verilmişse kartın güncel borç, ekstre borcu, asgari ödeme, tarih ve notunu manuel günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid().optional(),
+        bank: z.string().min(1).max(100).optional(),
+        card_name: z.string().min(1).max(120).optional(),
+        last_four: z.string().max(4).nullable().optional(),
+        entity_scope: EntityScopeSchema.optional(),
+        current_debt: z.number().min(0).optional(),
+        statement_debt: z.number().min(0).optional(),
+        minimum_payment: z.number().min(0).optional(),
+        interest_fees: z.number().min(0).optional(),
+        statement_date: IsoDateSchema.nullable().optional(),
+        due_date: IsoDateSchema.nullable().optional(),
+        status_note: z.string().max(500).nullable().optional(),
+      }),
+      annotations: { destructiveHint: false },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'upsert_credit_card', scope: 'write:finance', input: args, entityType: 'credit_card' },
+        async () => {
+          const nowIso = new Date().toISOString()
+
+          if (args.id) {
+            const updatePayload: CreditCardUpdate = { updated_at: nowIso }
+            if (args.bank !== undefined) updatePayload.bank = args.bank.trim()
+            if (args.card_name !== undefined) updatePayload.card_name = args.card_name.trim()
+            if (args.last_four !== undefined) updatePayload.last_four = args.last_four?.trim() || null
+            if (args.entity_scope !== undefined) updatePayload.entity_scope = args.entity_scope
+            if (args.current_debt !== undefined) updatePayload.current_debt = round2(args.current_debt)
+            if (args.statement_debt !== undefined) updatePayload.statement_debt = round2(args.statement_debt)
+            if (args.minimum_payment !== undefined) updatePayload.minimum_payment = round2(args.minimum_payment)
+            if (args.interest_fees !== undefined) updatePayload.interest_fees = round2(args.interest_fees)
+            if (args.statement_date !== undefined) updatePayload.statement_date = args.statement_date
+            if (args.due_date !== undefined) updatePayload.due_date = args.due_date
+            if (args.status_note !== undefined) updatePayload.status_note = args.status_note?.trim() || null
+
+            const { data, error } = await ctx.supabase
+              .from('credit_cards')
+              .update(updatePayload)
+              .eq('id', args.id)
+              .eq('user_id', ctx.userId)
+              .select()
+              .maybeSingle()
+
+            if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+            if (!data) return { result: mcpErr('Kredi kartı bulunamadı.'), errorMessage: 'Kredi kartı bulunamadı.' }
+            return { result: mcpOk({ success: true, credit_card: data }), entityId: data.id }
+          }
+
+          if (!args.bank?.trim() || !args.card_name?.trim()) {
+            return {
+              result: mcpErr('Yeni kredi kartı için bank ve card_name zorunludur.'),
+              errorMessage: 'bank ve card_name zorunludur.',
+            }
+          }
+
+          const { data, error } = await ctx.supabase
+            .from('credit_cards')
+            .insert({
+              user_id: ctx.userId,
+              bank: args.bank.trim(),
+              card_name: args.card_name.trim(),
+              last_four: args.last_four?.trim() || null,
+              entity_scope: args.entity_scope ?? 'personal',
+              current_debt: round2(args.current_debt ?? 0),
+              statement_debt: round2(args.statement_debt ?? 0),
+              minimum_payment: round2(args.minimum_payment ?? 0),
+              interest_fees: round2(args.interest_fees ?? 0),
+              statement_date: args.statement_date ?? null,
+              due_date: args.due_date ?? null,
+              status_note: args.status_note?.trim() || null,
+            })
+            .select()
+            .single()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          return { result: mcpOk({ success: true, credit_card: data }), entityId: data.id }
+        }
+      )
+  )
+
+  server.registerTool(
+    'update_debt',
+    {
+      title: 'Borç veya Alacak Güncelle',
+      description:
+        'Mevcut bir borç veya alacak kaydının kurum adı, kategori, kapsam, açıklama, tutar veya durumunu silmeden günceller.',
+      inputSchema: z.object({
+        id: z.string().uuid(),
+        person_or_entity: z.string().min(1).max(160).optional(),
+        category: z.string().min(1).max(80).optional(),
+        entity_scope: EntityScopeSchema.optional(),
+        description: z.string().max(500).nullable().optional(),
+        status: z.enum(['Açık', 'Kapatıldı']).optional(),
+        principal: z.number().positive().optional(),
+        past_payments: z.number().min(0).optional(),
+        remaining: z.number().min(0).optional(),
+      }),
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    async (args) =>
+      withMcpAudit(
+        ctx,
+        { toolName: 'update_debt', scope: 'write:finance', input: args, entityType: 'debt' },
+        async () => {
+          const { data: existing, error: fetchError } = await ctx.supabase
+            .from('debts')
+            .select('*')
+            .eq('id', args.id)
+            .eq('user_id', ctx.userId)
+            .maybeSingle()
+
+          if (fetchError) return { result: mcpErr(fetchError.message), errorMessage: fetchError.message }
+          if (!existing) {
+            return { result: mcpErr('Borç veya alacak kaydı bulunamadı.'), errorMessage: 'Borç veya alacak kaydı bulunamadı.' }
+          }
+
+          const nextPrincipal = args.principal !== undefined ? round2(args.principal) : Number(existing.principal)
+          const nextPast = args.past_payments !== undefined ? round2(args.past_payments) : Number(existing.past_payments)
+
+          let nextRemaining = Number(existing.remaining)
+          if (args.remaining !== undefined) {
+            nextRemaining = round2(args.remaining)
+          } else if (args.principal !== undefined || args.past_payments !== undefined) {
+            nextRemaining = Math.max(0, round2(nextPrincipal - nextPast))
+          }
+
+          const updatePayload: DebtUpdate = { updated_at: new Date().toISOString() }
+          if (args.person_or_entity !== undefined) updatePayload.person_or_entity = args.person_or_entity.trim()
+          if (args.category !== undefined) updatePayload.category = args.category.trim() || 'Genel'
+          if (args.entity_scope !== undefined) updatePayload.entity_scope = args.entity_scope
+          if (args.description !== undefined) updatePayload.description = args.description?.trim() || null
+          if (args.principal !== undefined) updatePayload.principal = nextPrincipal
+          if (args.past_payments !== undefined) updatePayload.past_payments = nextPast
+          if (args.remaining !== undefined || args.principal !== undefined || args.past_payments !== undefined) {
+            updatePayload.remaining = nextRemaining
+          }
+
+          if (args.status !== undefined) {
+            updatePayload.status = args.status
+          } else if (nextRemaining === 0 && (args.remaining !== undefined || args.principal !== undefined || args.past_payments !== undefined)) {
+            updatePayload.status = 'Kapatıldı'
+          }
+
+          const { data, error } = await ctx.supabase
+            .from('debts')
+            .update(updatePayload)
+            .eq('id', args.id)
+            .eq('user_id', ctx.userId)
+            .select()
+            .maybeSingle()
+
+          if (error) return { result: mcpErr(error.message), errorMessage: error.message }
+          if (!data) {
+            return { result: mcpErr('Borç veya alacak kaydı güncellenemedi.'), errorMessage: 'Kayıt güncellenemedi.' }
+          }
+          return { result: mcpOk({ success: true, debt: data }), entityId: data.id }
         }
       )
   )
