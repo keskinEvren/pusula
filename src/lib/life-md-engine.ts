@@ -1,11 +1,17 @@
 import type { PusulaVaultData } from '@/lib/vault-engine'
 import { formatCurrency } from '@/lib/utils'
 import {
+  calculateGoalProgress,
+  formatGoalNumber,
+  isMeasurableGoal,
+} from '@/lib/goals-engine'
+import {
   calculateSubscriptionEquivalent,
   calculateIncomeMetrics,
   calculateScopedNetWorth,
   formatDebtAmount,
   normalizeSubscriptionPeriod,
+  round2,
   type EntityScope,
 } from '@/lib/finance-engine'
 
@@ -17,6 +23,7 @@ function formatWithScopeTag(text: string, scope?: EntityScope | string | null): 
 
 export interface LifeMdSectionOptions {
   executiveSummary?: boolean
+  yearlyGoals?: boolean
   projectsAndIdeas?: boolean
   projectAndIdeaDocs?: boolean
   routinesAndAgenda?: boolean
@@ -294,12 +301,31 @@ export function extractActiveCardInstallments(
 
 const DEFAULT_SECTIONS: Required<LifeMdSectionOptions> = {
   executiveSummary: true,
+  yearlyGoals: true,
   projectsAndIdeas: true,
   projectAndIdeaDocs: true,
   routinesAndAgenda: true,
   journal: true,
   financialOverview: true,
   transactions: true,
+}
+
+function summarizeNonTryDebts(
+  debts: PusulaVaultData['debts'],
+  debtType: 'Borç' | 'Alacak'
+): string {
+  const totals = new Map<string, number>()
+  for (const d of debts) {
+    if (d.type !== debtType || d.status !== 'Açık') continue
+    const cur = (d.currency || 'TRY').toUpperCase()
+    if (cur === 'TRY') continue
+    const next = round2((totals.get(cur) || 0) + (Number(d.remaining) || 0))
+    if (next > 0) totals.set(cur, next)
+  }
+  if (totals.size === 0) return ''
+  return Array.from(totals.entries())
+    .map(([cur, amt]) => formatDebtAmount(amt, cur))
+    .join(', ')
 }
 
 const PROJECT_TYPE_MAP: Record<string, string> = {
@@ -436,12 +462,19 @@ export function generateLifeMarkdown(
       (sum, c) => sum + (Number(c.current_debt) || 0),
       0
     )
-    const openDebts = (data.debts || [])
-      .filter((d) => d.type === 'Borç' && d.status === 'Açık')
-      .reduce((sum, d) => sum + (Number(d.remaining) || 0), 0)
-    const openReceivables = (data.debts || [])
-      .filter((d) => d.type === 'Alacak' && d.status === 'Açık')
-      .reduce((sum, d) => sum + (Number(d.remaining) || 0), 0)
+    const isTryDebt = (currency?: string | null) => !currency || currency.toUpperCase() === 'TRY'
+    const openDebts = round2(
+      (data.debts || [])
+        .filter((d) => d.type === 'Borç' && d.status === 'Açık' && isTryDebt(d.currency))
+        .reduce((sum, d) => sum + (Number(d.remaining) || 0), 0)
+    )
+    const openReceivables = round2(
+      (data.debts || [])
+        .filter((d) => d.type === 'Alacak' && d.status === 'Açık' && isTryDebt(d.currency))
+        .reduce((sum, d) => sum + (Number(d.remaining) || 0), 0)
+    )
+    const foreignDebtsSummary = summarizeNonTryDebts(data.debts || [], 'Borç')
+    const foreignReceivablesSummary = summarizeNonTryDebts(data.debts || [], 'Alacak')
 
     const liquidNetWorth = totalBankBalance + totalInvestmentValue - (totalCardDebt + openDebts)
     const netWorth = liquidNetWorth + openReceivables
@@ -505,11 +538,18 @@ export function generateLifeMarkdown(
     lines.push('### 💰 Finansal Genel Görünüm')
     lines.push('| Finansal Kalem | Tutar | Detay |')
     lines.push('| :--- | :--- | :--- |')
+    const receivablesDetail = foreignReceivablesSummary
+      ? `Tahsil bekleyen TRY alacaklar (+ ${foreignReceivablesSummary})`
+      : 'Tahsil bekleyen alacaklar'
+    const debtsDetail = foreignDebtsSummary
+      ? `Ödenmesi gereken TRY borçlar (+ ${foreignDebtsSummary})`
+      : 'Ödenmesi gereken borçlar'
+
     lines.push(`| **Banka & Kasa Nakit** | ${formatCurrency(totalBankBalance)} | ${(data.accounts || []).length} hesap |`)
     lines.push(`| **Yatırım Portföyü Değeri** | ${formatCurrency(totalInvestmentValue)} | ${(data.investments || []).length} varlık |`)
-    lines.push(`| **Açık Alacaklar** | ${formatCurrency(openReceivables)} | Tahsil bekleyen alacaklar |`)
+    lines.push(`| **Açık Alacaklar** | ${formatCurrency(openReceivables)} | ${receivablesDetail} |`)
     lines.push(`| **Kredi Kartı Toplam Borcu** | ${formatCurrency(totalCardDebt)} | ${(data.credit_cards || []).length} kart |`)
-    lines.push(`| **Açık Borçlar (Kişi/Kurum)** | ${formatCurrency(openDebts)} | Ödenmesi gereken borçlar |`)
+    lines.push(`| **Açık Borçlar (Kişi/Kurum)** | ${formatCurrency(openDebts)} | ${debtsDetail} |`)
     lines.push(`| **Anlık Likit Net Durum (Alacaklar Hariç)** | **${formatCurrency(liquidNetWorth)}** | *(Nakit + Yatırım) - (Kart Borcu + Borçlar)* |`)
     lines.push(`| **Toplam Net Varlık (Alacaklar Dahil)** | **${formatCurrency(netWorth)}** | *(Likit Net Durum + Açık Alacaklar)* |`)
     if (scopedNetWorth) {
@@ -528,10 +568,37 @@ export function generateLifeMarkdown(
     lines.push('')
 
     lines.push('### 📊 Yaşam ve Üretkenlik Envanteri')
+    const goalsList = data.yearly_goals || []
+    const activeGoalsCount = goalsList.filter((g) => g.status === 'Aktif').length
     const ideaProjectsCount = (data.projects || []).filter((p) => p.status === 'Fikir').length
+    lines.push(`- **Yıllık Hedefler:** ${activeGoalsCount} aktif (Toplam: ${goalsList.length})`)
     lines.push(`- **Aktif Projeler:** ${activeProjectsCount} aktif (${ideaProjectsCount} fikir, Toplam: ${(data.projects || []).length})`)
     lines.push(`- **Rutinler:** ${activeRoutinesCount} aktif rutin (Toplam: ${(data.routines || []).length})`)
     lines.push(`- **Seyir Defteri (Günlük):** ${(data.journal_entries || []).length} kayıt`)
+    lines.push('')
+    lines.push('---')
+    lines.push('')
+  }
+
+  // Yıllık Hedefler Bölümü
+  if (sections.yearlyGoals && (data.yearly_goals || []).length > 0) {
+    const goals = data.yearly_goals || []
+    sectionCounts.yearly_goals = goals.length
+
+    lines.push('### 🎯 Yıllık Hedefler')
+    lines.push('| Yıl | Hedef | Kategori | Durum | İlerleme | Not |')
+    lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |')
+    const sortedGoals = [...goals].sort((a, b) => (b.year - a.year) || (a.sort_order - b.sort_order))
+    for (const g of sortedGoals) {
+      const progress = isMeasurableGoal(g)
+        ? `${formatGoalNumber(g.current_value)} / ${formatGoalNumber(g.target_value)} ${g.unit} (%${calculateGoalProgress(g)})`
+        : g.status === 'Tamamlandı'
+          ? '%100'
+          : '-'
+      lines.push(
+        `| ${cleanCell(g.year)} | ${cleanCell(g.title)} | ${cleanCell(g.category)} | ${cleanCell(g.status)} | ${cleanCell(progress)} | ${cleanCell(g.note)} |`
+      )
+    }
     lines.push('')
     lines.push('---')
     lines.push('')
@@ -542,15 +609,29 @@ export function generateLifeMarkdown(
     const projects = data.projects || []
     sectionCounts.projects = projects.length
 
+    const statusRank: Record<string, number> = {
+      Planlama: 1,
+      Geliştirmede: 1,
+      Canlı: 2,
+      Fikir: 3,
+      Arşiv: 4,
+    }
+    const activeProjects = [...projects]
+      .filter((p) => p.status !== 'Arşiv')
+      .sort((a, b) => (statusRank[a.status] || 9) - (statusRank[b.status] || 9))
+    const archivedProjects = projects.filter((p) => p.status === 'Arşiv')
+
     lines.push('## 2. Çalışma: Projeler & Fikirler')
     lines.push('')
     lines.push('### 🚀 Projeler')
     if (projects.length === 0) {
       lines.push('*Kayıtlı proje bulunmuyor.*')
+    } else if (activeProjects.length === 0) {
+      lines.push('*Aktif veya yayında proje bulunmuyor.*')
     } else {
       lines.push('| Proje | Tür | Durum | Sıradaki Adım | URL / Repo | Özet / Açıklama |')
       lines.push('| :--- | :--- | :--- | :--- | :--- | :--- |')
-      for (const p of projects) {
+      for (const p of activeProjects) {
         const pType = PROJECT_TYPE_MAP[p.project_type] || p.project_type
         const nextAction = cleanCell(p.next_action || '-')
         const summaryText = p.summary && p.summary.trim() ? cleanCell(p.summary.trim()) : summarizeInline(p.description)
@@ -566,7 +647,7 @@ export function generateLifeMarkdown(
       }
 
       if (sections.projectAndIdeaDocs && !options?.compactProjects) {
-        const detailedProjects = projects.filter((p) => hasDetailedDoc(p.description))
+        const detailedProjects = activeProjects.filter((p) => hasDetailedDoc(p.description))
         if (detailedProjects.length > 0) {
           lines.push('')
           for (const p of detailedProjects) {
@@ -576,6 +657,16 @@ export function generateLifeMarkdown(
             lines.push('')
           }
         }
+      }
+    }
+
+    if (archivedProjects.length > 0) {
+      lines.push('')
+      lines.push('#### 📦 Arşivlenen Projeler')
+      for (const p of archivedProjects) {
+        const pType = PROJECT_TYPE_MAP[p.project_type] || p.project_type
+        const summaryText = p.summary && p.summary.trim() ? cleanCell(p.summary.trim()) : summarizeInline(p.description)
+        lines.push(`- **${cleanCell(p.name)}** (${cleanCell(pType)}): ${summaryText}`)
       }
     }
     lines.push('')
@@ -829,9 +920,10 @@ export function generateLifeMarkdown(
       lines.push('| :--- | :--- | :--- | :--- | :--- | :--- | :--- |')
       const sortedInsts = [...debtInsts].sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''))
       for (const inst of sortedInsts) {
+        const parentDebt = debtMap.get(inst.debt_id)
         const dName = resolveDebt(inst.debt_id)
         lines.push(
-          `| ${cleanCell(dName)} | #${cleanCell(inst.installment_no)} | ${cleanCell(inst.due_date)} | ${cleanCell(formatCurrency(inst.amount))} | ${cleanCell(inst.status)} | ${cleanCell(inst.paid_at)} | ${cleanCell(inst.note)} |`
+          `| ${cleanCell(dName)} | #${cleanCell(inst.installment_no)} | ${cleanCell(inst.due_date)} | ${cleanCell(formatDebtAmount(inst.amount, parentDebt?.currency))} | ${cleanCell(inst.status)} | ${cleanCell(inst.paid_at)} | ${cleanCell(inst.note)} |`
         )
       }
       lines.push('')

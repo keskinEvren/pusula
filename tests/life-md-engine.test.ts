@@ -1594,5 +1594,190 @@ describe('life-md-engine', () => {
     expect(res.markdown).toContain('Startup Net Varlık')
     expect(res.markdown).toContain('Şirket Kasası [Startup]')
   })
+
+  it('Yıllık hedefleri (yearly_goals) çıktıya ve istatistiklere dahil eder', () => {
+    const goalsData: PusulaVaultData = {
+      ...EMPTY_VAULT_DATA,
+      yearly_goals: [
+        {
+          id: 'g-1',
+          user_id: 'u1',
+          year: 2026,
+          title: '2027 ye 85 kilo olarak gir',
+          category: 'Sağlık',
+          quarter: 'Yıl Boyu',
+          target_value: 1,
+          current_value: 0,
+          unit: 'Adet',
+          status: 'Aktif',
+          project_id: null,
+          note: null,
+          sort_order: 1,
+          created_at: '2026-11-30',
+          updated_at: '2026-11-30',
+        },
+        {
+          id: 'g-2',
+          user_id: 'u1',
+          year: 2027,
+          title: 'Acil durum fonu',
+          category: 'Finans',
+          quarter: 'Yıl Boyu',
+          target_value: 200000,
+          current_value: 50000,
+          unit: '₺',
+          status: 'Aktif',
+          project_id: null,
+          note: 'Aylık düzenli ekleme',
+          sort_order: 2,
+          created_at: '2026-11-30',
+          updated_at: '2026-11-30',
+        },
+      ],
+    }
+
+    const res = generateLifeMarkdown(goalsData)
+    expect(res.stats.sectionCounts.yearly_goals).toBe(2)
+    expect(res.markdown).toContain('### 🎯 Yıllık Hedefler')
+    expect(res.markdown).toContain('2027 ye 85 kilo olarak gir')
+    expect(res.markdown).toContain('50.000 / 200.000 ₺ (%25)')
+    expect(res.markdown).toContain('**Yıllık Hedefler:** 2 aktif (Toplam: 2)')
+  })
+
+  it('GRAM_ALTIN borç/alacak ve taksitlerini TL toplamına karıştırmaz, birimle formatlar', () => {
+    const goldData: PusulaVaultData = {
+      ...EMPTY_VAULT_DATA,
+      debts: [
+        {
+          id: 'd-try',
+          user_id: 'u1',
+          type: 'Alacak',
+          category: 'Maaş',
+          person_or_entity: 'Kurum A',
+          entity_scope: 'personal',
+          currency: 'TRY',
+          description: null,
+          principal: 10000,
+          past_payments: 0,
+          remaining: 10000,
+          status: 'Açık',
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+        {
+          id: 'd-gold-rec',
+          user_id: 'u1',
+          type: 'Alacak',
+          category: 'Finansman',
+          person_or_entity: 'Altın Günü',
+          entity_scope: 'personal',
+          currency: 'GRAM_ALTIN',
+          description: null,
+          principal: 16,
+          past_payments: 0,
+          remaining: 16,
+          status: 'Açık',
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+        {
+          id: 'd-gold-debt',
+          user_id: 'u1',
+          type: 'Borç',
+          category: 'Finansman',
+          person_or_entity: 'Altın Günü',
+          entity_scope: 'personal',
+          currency: 'GRAM_ALTIN',
+          description: null,
+          principal: 16,
+          past_payments: 4,
+          remaining: 12,
+          status: 'Açık',
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+      ],
+      debt_installments: [
+        {
+          id: 'inst-1',
+          debt_id: 'd-gold-rec',
+          user_id: 'u1',
+          installment_no: 1,
+          due_date: '2026-12-05',
+          amount: 8,
+          status: 'Bekliyor',
+          paid_at: null,
+          note: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+        {
+          id: 'inst-2',
+          debt_id: 'd-gold-debt',
+          user_id: 'u1',
+          installment_no: 3,
+          due_date: '2027-02-05',
+          amount: 2,
+          status: 'Bekliyor',
+          paid_at: null,
+          note: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+      ],
+    }
+
+    const res = generateLifeMarkdown(goldData)
+    expect(res.markdown).toContain('| **Açık Alacaklar** | ₺10.000,00 | Tahsil bekleyen TRY alacaklar (+ 16 gr Altın) |')
+    expect(res.markdown).toContain('| **Açık Borçlar (Kişi/Kurum)** | ₺0,00 | Ödenmesi gereken TRY borçlar (+ 12 gr Altın) |')
+    expect(res.markdown).toContain('| Altın Günü (Alacak) | #1 | 2026-12-05 | 8 gr Altın |')
+    expect(res.markdown).toContain('| Altın Günü (Borç) | #3 | 2027-02-05 | 2 gr Altın |')
+    expect(res.markdown).not.toContain('₺8,00')
+    expect(res.markdown).not.toContain('₺2,00')
+  })
+
+  it('Arşiv projeleri ana Projeler tablosundan ayırarak kompakt listede gösterir', () => {
+    const projectMixData: PusulaVaultData = {
+      ...EMPTY_VAULT_DATA,
+      projects: [
+        {
+          id: 'p-arch',
+          user_id: 'u1',
+          slug: 'eski-proje',
+          name: 'Eski Proje',
+          summary: 'Tamamlandı ve kapatıldı.',
+          next_action: null,
+          description: null,
+          status: 'Arşiv',
+          project_type: 'client',
+          repo_url: null,
+          live_url: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+        {
+          id: 'p-active',
+          user_id: 'u1',
+          slug: 'aktif-proje',
+          name: 'Aktif Proje',
+          summary: 'Tezgâhta geliştiriliyor.',
+          next_action: 'PDF çıktısını test et',
+          description: null,
+          status: 'Planlama',
+          project_type: 'internal',
+          repo_url: null,
+          live_url: null,
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        },
+      ],
+    }
+
+    const res = generateLifeMarkdown(projectMixData)
+    const [beforeArchive, afterArchive] = res.markdown.split('#### 📦 Arşivlenen Projeler')
+    expect(beforeArchive).toContain('Aktif Proje')
+    expect(beforeArchive).not.toContain('Eski Proje')
+    expect(afterArchive).toContain('**Eski Proje** (Müşteri): Tamamlandı ve kapatıldı.')
+  })
 })
 

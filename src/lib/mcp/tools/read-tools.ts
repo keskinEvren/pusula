@@ -65,6 +65,7 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     mappingsRes,
     investmentsRes,
     projectsRes,
+    yearlyGoalsRes,
     agendaRes,
     routinesRes,
     routineLogsRes,
@@ -80,6 +81,12 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     ctx.supabase.from('merchant_mappings').select('*').eq('user_id', uid),
     ctx.supabase.from('investments').select('*').eq('user_id', uid),
     ctx.supabase.from('projects').select('*').eq('user_id', uid).order('updated_at', { ascending: false }),
+    ctx.supabase
+      .from('yearly_goals')
+      .select('*')
+      .eq('user_id', uid)
+      .order('year', { ascending: false })
+      .order('sort_order', { ascending: true }),
     ctx.supabase.from('agenda_items').select('*').eq('user_id', uid).order('plan_date', { ascending: true }),
     ctx.supabase.from('routines').select('*').eq('user_id', uid).order('order_index', { ascending: true }),
     ctx.supabase.from('routine_logs').select('*').eq('user_id', uid).order('log_date', { ascending: false }).limit(500),
@@ -105,7 +112,7 @@ async function loadNonSensitiveVaultData(ctx: McpAuthContext): Promise<PusulaVau
     merchant_mappings: mappingsRes.data || [],
     investments: investmentsRes.data || [],
     projects: projectsRes.data || [],
-    yearly_goals: [],
+    yearly_goals: yearlyGoalsRes.data || [],
     agenda_items: agendaRes.data || [],
     routines: routinesRes.data || [],
     routine_logs: routineLogsRes.data || [],
@@ -267,6 +274,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
       description: 'Seçilen modüllere göre Pusula Life.md Markdown özetini üretir (şifre kasası hiçbir zaman dahil edilmez).',
       inputSchema: z.object({
         executiveSummary: z.boolean().optional(),
+        yearlyGoals: z.boolean().optional(),
         projectsAndIdeas: z.boolean().optional(),
         projectAndIdeaDocs: z.boolean().optional(),
         routinesAndAgenda: z.boolean().optional(),
