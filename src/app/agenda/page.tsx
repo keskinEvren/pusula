@@ -1247,35 +1247,7 @@ function AgendaContent() {
           </CardContent>
         </Card>
       ) : viewMode === 'backlog' ? (
-        <div className="space-y-6">
-          {/* Backlog Header Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border rounded-xl p-4 shadow-xs">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Inbox className="h-5 w-5 text-primary" />
-                <h2 className="text-base font-bold text-foreground">Tarihsiz Görev Havuzu</h2>
-                <Badge variant="outline" className="text-xs border-primary/25 text-primary font-mono">
-                  {undatedItems.length} Madde
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Henüz bir tarihe bağlanmamış serbest görevler, fikirler ve backlog maddeleri. Buradaki maddeleri doğrudan çalıştırabilir veya takvime planlayabilirsiniz.
-              </p>
-            </div>
-
-            <Button
-              onClick={() => {
-                setModalIsUndated(true)
-                setIsModalOpen(true)
-              }}
-              size="sm"
-              className="gap-1.5 text-xs font-semibold shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Havuza Yeni Madde</span>
-            </Button>
-          </div>
-
+        <div className="space-y-4">
           {/* Quick inline capture bar for backlog */}
           <form
             onSubmit={(e) => {
@@ -1324,10 +1296,8 @@ function AgendaContent() {
             </div>
           </form>
 
-          {/* Main Grid: Backlog Items + Info Panel */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            {/* Left 2 Cols: Backlog Items List */}
-            <div className="lg:col-span-2 space-y-3">
+          {/* Backlog Items List */}
+          <div className="space-y-3">
               {/* Backlog Filter Tabs */}
               <div className="flex items-center justify-between border-b border-border pb-2">
                 <div className="flex items-center gap-1.5">
@@ -1409,10 +1379,6 @@ function AgendaContent() {
                             >
                               {item.title}
                             </span>
-
-                            <Badge variant="outline" className="text-[10px] border-amber-500/40 bg-amber-500/10 text-amber-300">
-                              Tarihsiz Havuz
-                            </Badge>
 
                             {prj && (
                               <Link
@@ -1520,53 +1486,6 @@ function AgendaContent() {
                   </div>
                 )}
               </div>
-            </div>
-
-            {/* Right 1 Col: Backlog Guide & Metrics */}
-            <div className="space-y-4">
-              <Card className="border-border bg-card shadow-xs">
-                <CardHeader className="p-4 pb-3">
-                  <CardTitle className="text-sm font-bold flex items-center gap-2">
-                    <Inbox className="h-4 w-4 text-primary" />
-                    <span>Havuz Durumu</span>
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Tarihsiz görevlerin genel dağılımı
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-4 pt-0 space-y-4">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-muted/40 p-3 rounded-lg border border-border/40">
-                      <div className="text-[11px] text-muted-foreground">Bekleyen</div>
-                      <div className="text-lg font-bold font-mono text-foreground mt-0.5">
-                        {undatedItems.filter((i) => i.status !== 'completed').length}
-                      </div>
-                    </div>
-                    <div className="bg-muted/40 p-3 rounded-lg border border-border/40">
-                      <div className="text-[11px] text-muted-foreground">Tamamlanan</div>
-                      <div className="text-lg font-bold font-mono text-foreground mt-0.5">
-                        {undatedItems.filter((i) => i.status === 'completed').length}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 pt-2 border-t border-border/50 text-xs text-muted-foreground">
-                    <div className="font-semibold text-foreground text-xs">Nasıl Kullanılır?</div>
-                    <ul className="space-y-1.5 list-disc list-inside text-[11px] leading-relaxed">
-                      <li>
-                        <strong className="text-foreground">Bugüne Planla:</strong> Maddeyi anında bugünün ajandasına aktarır.
-                      </li>
-                      <li>
-                        <strong className="text-foreground">Tarih Ata:</strong> İleri bir tarihe randevu veya planlama yapar.
-                      </li>
-                      <li>
-                        <strong className="text-foreground">Doğrudan Başlat:</strong> Tarih atamadan da sayaç başlatıp efor sarf edebilirsiniz.
-                      </li>
-                    </ul>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
           </div>
         </div>
       ) : (
