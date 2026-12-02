@@ -919,6 +919,8 @@ export interface Database {
           quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
           target_value: number
           current_value: number
+          start_value: number | null
+          direction: 'increase' | 'decrease'
           unit: string
           status: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
           project_id: string | null
@@ -936,6 +938,8 @@ export interface Database {
           quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
           target_value?: number
           current_value?: number
+          start_value?: number | null
+          direction?: 'increase' | 'decrease'
           unit?: string
           status?: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
           project_id?: string | null
@@ -953,6 +957,8 @@ export interface Database {
           quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Yıl Boyu'
           target_value?: number
           current_value?: number
+          start_value?: number | null
+          direction?: 'increase' | 'decrease'
           unit?: string
           status?: 'Aktif' | 'Tamamlandı' | 'Ertelendi'
           project_id?: string | null

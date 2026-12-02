@@ -3,6 +3,7 @@ import type { YearlyGoal } from '@/types/database'
 export type GoalCategory = YearlyGoal['category']
 export type GoalQuarter = YearlyGoal['quarter']
 export type GoalStatus = YearlyGoal['status']
+export type GoalDirection = YearlyGoal['direction']
 
 export const GOAL_CATEGORIES: GoalCategory[] = [
   'Finans',
@@ -28,27 +29,64 @@ export const GOAL_UNIT_PRESETS: string[] = [
 ]
 
 /**
+ * Hedef değerine ulaşılıp ulaşılmadığını yön (increase / decrease) bilgisine göre kontrol eder.
+ */
+export function isGoalTargetReached(
+  goal: Pick<YearlyGoal, 'current_value' | 'target_value'> & {
+    direction?: GoalDirection | null
+  }
+): boolean {
+  const target = Number(goal.target_value)
+  const current = Number(goal.current_value)
+  if (!Number.isFinite(target) || target <= 0 || !Number.isFinite(current)) return false
+  if (goal.direction === 'decrease') {
+    return current <= target
+  }
+  return current >= target
+}
+
+/**
  * Hedef ilerleme yüzdesini 0-100 arasında tam sayı olarak hesaplar.
  * Durum 'Tamamlandı' ise her zaman 100 döner.
+ * Azaltma (decrease) hedeflerinde başlangıç değerinden hedefe inişi hesaplar.
  */
 export function calculateGoalProgress(
-  goal: Pick<YearlyGoal, 'current_value' | 'target_value' | 'status'>
+  goal: Pick<YearlyGoal, 'current_value' | 'target_value' | 'status'> & {
+    direction?: GoalDirection | null
+    start_value?: number | null
+  }
 ): number {
   if (goal.status === 'Tamamlandı') return 100
   const target = Number(goal.target_value)
   const current = Number(goal.current_value)
   if (!Number.isFinite(target) || target <= 0) return 0
-  if (!Number.isFinite(current) || current <= 0) return 0
+  if (!Number.isFinite(current) || current < 0) return 0
+
+  if (goal.direction === 'decrease') {
+    if (current <= target) return 100
+    const start =
+      goal.start_value != null && Number.isFinite(Number(goal.start_value))
+        ? Number(goal.start_value)
+        : current
+    if (start <= target) return 0
+    const gained = Math.round((start - current) * 100)
+    const span = Math.round((start - target) * 100)
+    if (span <= 0) return 0
+    return Math.min(100, Math.max(0, Math.round((gained / span) * 100)))
+  }
+
+  if (current <= 0) return 0
   return Math.min(100, Math.max(0, Math.round((current / target) * 100)))
 }
 
 /**
- * Birim ve hedef büyüklüğüne göre hızlı "+artır" adımı önerir.
+ * Birim ve hedef büyüklüğüne göre hızlı adım önerir.
  */
 export function getNextGoalStep(unit: string, targetValue: number): number {
   const normalized = (unit || '').trim().toLowerCase()
   const target = Number(targetValue)
   if (normalized === '%') return 10
+  if (normalized === 'kg' || normalized === 'kilo') return 0.5
   if (normalized === '₺' || normalized === 'tl' || normalized === 'try' || normalized === 'usd' || normalized === 'eur') {
     if (!Number.isFinite(target) || target <= 0) return 100
     if (target >= 100000) return 10000

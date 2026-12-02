@@ -5,6 +5,7 @@ import Link from 'next/link'
 import {
   Target,
   Plus,
+  Minus,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
@@ -21,9 +22,11 @@ import {
   calculateGoalProgress,
   formatGoalNumber,
   getNextGoalStep,
+  isGoalTargetReached,
   isMeasurableGoal,
   summarizeYearlyGoals,
   type GoalCategory,
+  type GoalDirection,
   type GoalStatus,
 } from '@/lib/goals-engine'
 import { Card, CardContent } from '@/components/ui/card'
@@ -49,6 +52,8 @@ interface GoalFormState {
   title: string
   category: GoalCategory
   hasMetric: boolean
+  direction: GoalDirection
+  start_value: string
   current_value: string
   target_value: string
   unit: string
@@ -70,6 +75,8 @@ function buildEmptyForm(year: number): GoalFormState {
     title: '',
     category: 'İş & Ürün',
     hasMetric: false,
+    direction: 'increase',
+    start_value: '',
     current_value: '0',
     target_value: '100',
     unit: '₺',
@@ -129,12 +136,20 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
 
   const openEditModal = (goal: YearlyGoal) => {
     const measurable = isMeasurableGoal(goal)
+    const dir: GoalDirection = goal.direction === 'decrease' ? 'decrease' : 'increase'
     setEditingGoal(goal)
     setForm({
       year: goal.year,
       title: goal.title,
       category: goal.category,
       hasMetric: measurable,
+      direction: dir,
+      start_value:
+        goal.start_value != null
+          ? String(goal.start_value)
+          : dir === 'decrease'
+            ? String(goal.current_value)
+            : '',
       current_value: measurable ? String(goal.current_value) : '0',
       target_value: measurable ? String(goal.target_value) : '100',
       unit: measurable ? goal.unit : '₺',
@@ -196,7 +211,9 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
 
     let targetNum = 1
     let currentNum = editingGoal?.status === 'Tamamlandı' ? 1 : 0
+    let startNum: number | null = null
     let unitStr = 'Adet'
+    const nextDirection: GoalDirection = form.hasMetric ? form.direction : 'increase'
 
     if (form.hasMetric) {
       targetNum = Number(form.target_value)
@@ -210,10 +227,18 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
         toast.warning('Mevcut değer negatif olamaz.')
         return
       }
+      if (nextDirection === 'decrease') {
+        const parsedStart = form.start_value.trim() !== '' ? Number(form.start_value) : currentNum
+        if (!Number.isFinite(parsedStart) || parsedStart < 0) {
+          toast.warning('Başlangıç değeri negatif olamaz.')
+          return
+        }
+        startNum = parsedStart
+      }
     }
 
     const nextStatus: GoalStatus =
-      form.hasMetric && currentNum >= targetNum
+      form.hasMetric && isGoalTargetReached({ current_value: currentNum, target_value: targetNum, direction: nextDirection })
         ? 'Tamamlandı'
         : editingGoal?.status === 'Tamamlandı' && !form.hasMetric
         ? 'Tamamlandı'
@@ -229,6 +254,8 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
         quarter: editingGoal?.quarter || ('Yıl Boyu' as const),
         target_value: targetNum,
         current_value: currentNum,
+        start_value: startNum,
+        direction: nextDirection,
         unit: unitStr,
         status: nextStatus,
         project_id: form.project_id || null,
@@ -284,14 +311,30 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
   const handleToggleComplete = async (goal: YearlyGoal) => {
     const nextStatus: GoalStatus = goal.status === 'Tamamlandı' ? 'Aktif' : 'Tamamlandı'
     const measurable = isMeasurableGoal(goal)
-    const nextValue =
-      nextStatus === 'Tamamlandı'
-        ? Math.max(Number(goal.current_value), Number(goal.target_value))
-        : measurable
-        ? Number(goal.current_value) >= Number(goal.target_value)
-          ? 0
-          : Number(goal.current_value)
-        : 0
+    const isDecrease = goal.direction === 'decrease'
+    let nextValue: number
+
+    if (nextStatus === 'Tamamlandı') {
+      nextValue = isDecrease
+        ? Math.min(Number(goal.current_value), Number(goal.target_value))
+        : Math.max(Number(goal.current_value), Number(goal.target_value))
+    } else if (measurable) {
+      if (isDecrease) {
+        nextValue =
+          Number(goal.current_value) <= Number(goal.target_value)
+            ? goal.start_value != null
+              ? Number(goal.start_value)
+              : Number(goal.current_value)
+            : Number(goal.current_value)
+      } else {
+        nextValue =
+          Number(goal.current_value) >= Number(goal.target_value)
+            ? 0
+            : Number(goal.current_value)
+      }
+    } else {
+      nextValue = 0
+    }
 
     setBusyGoalId(goal.id)
     try {
@@ -318,11 +361,19 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
     }
   }
 
-  const handleQuickIncrement = async (goal: YearlyGoal) => {
+  const handleQuickStep = async (goal: YearlyGoal) => {
     const step = getNextGoalStep(goal.unit, Number(goal.target_value))
-    const nextValue = Math.round((Number(goal.current_value) + step) * 100) / 100
-    const nextStatus: GoalStatus =
-      nextValue >= Number(goal.target_value) ? 'Tamamlandı' : 'Aktif'
+    const isDecrease = goal.direction === 'decrease'
+    const nextValue = isDecrease
+      ? Math.max(0, Math.round((Number(goal.current_value) - step) * 100) / 100)
+      : Math.round((Number(goal.current_value) + step) * 100) / 100
+    const nextStatus: GoalStatus = isGoalTargetReached({
+      current_value: nextValue,
+      target_value: Number(goal.target_value),
+      direction: goal.direction,
+    })
+      ? 'Tamamlandı'
+      : 'Aktif'
 
     setBusyGoalId(goal.id)
     try {
@@ -340,6 +391,8 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
       requireMutationData(result, 'İlerleme güncellenemedi.')
       if (nextStatus === 'Tamamlandı' && goal.status !== 'Tamamlandı') {
         toast.success(`"${goal.title}" hedefine ulaşıldı!`)
+      } else if (isDecrease) {
+        toast.success(`-${formatGoalNumber(step)} ${goal.unit} düşüldü`)
       } else {
         toast.success(`+${formatGoalNumber(step)} ${goal.unit} eklendi`)
       }
@@ -509,11 +562,16 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
         <div className="divide-y divide-border/50 rounded-xl border border-border bg-card shadow-xs overflow-hidden">
           {filteredGoals.map((goal) => {
             const measurable = isMeasurableGoal(goal)
+            const isDecrease = goal.direction === 'decrease'
             const pct = measurable ? calculateGoalProgress(goal) : 0
             const linkedProject = goal.project_id ? projectMap.get(goal.project_id) : undefined
             const step = measurable ? getNextGoalStep(goal.unit, Number(goal.target_value)) : 1
             const isCompleted = goal.status === 'Tamamlandı'
             const isBusy = busyGoalId === goal.id
+            const remainingToReduce =
+              isDecrease && !isCompleted && Number(goal.current_value) > Number(goal.target_value)
+                ? Math.round((Number(goal.current_value) - Number(goal.target_value)) * 100) / 100
+                : 0
 
             return (
               <div
@@ -581,7 +639,20 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
                         <div className="pt-1.5 space-y-1 max-w-xl">
                           <div className="flex items-center justify-between text-xs font-mono">
                             <span className="text-foreground/90 font-medium">
-                              {formatGoalNumber(goal.current_value)} / {formatGoalNumber(goal.target_value)} {goal.unit}
+                              {isDecrease ? (
+                                <>
+                                  {formatGoalNumber(goal.current_value)} → {formatGoalNumber(goal.target_value)} {goal.unit}
+                                  {remainingToReduce > 0 && (
+                                    <span className="text-muted-foreground font-normal ml-1.5">
+                                      ({formatGoalNumber(remainingToReduce)} {goal.unit} kaldı)
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {formatGoalNumber(goal.current_value)} / {formatGoalNumber(goal.target_value)} {goal.unit}
+                                </>
+                              )}
                             </span>
                             <span className={cn('font-bold', isCompleted ? 'text-emerald-400' : 'text-primary')}>
                               %{pct}
@@ -608,11 +679,15 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
                         variant="outline"
                         size="sm"
                         disabled={isBusy}
-                        onClick={() => handleQuickIncrement(goal)}
+                        onClick={() => handleQuickStep(goal)}
                         className="h-7 px-2 text-[11px] font-mono gap-1 mr-1"
-                        title={`+${formatGoalNumber(step)} ${goal.unit} ekle`}
+                        title={
+                          isDecrease
+                            ? `-${formatGoalNumber(step)} ${goal.unit} düş`
+                            : `+${formatGoalNumber(step)} ${goal.unit} ekle`
+                        }
                       >
-                        <Plus className="h-3 w-3" />
+                        {isDecrease ? <Minus className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
                         {formatGoalNumber(step)} {goal.unit}
                       </Button>
                     )}
@@ -723,49 +798,109 @@ export function YearlyGoalsView({ goals, projects, onRefresh }: YearlyGoalsViewP
             </label>
 
             {form.hasMetric && (
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50">
-                <div className="space-y-1">
-                  <label htmlFor="goal-current" className="text-[11px] font-medium text-muted-foreground">
-                    Mevcut
-                  </label>
-                  <Input
-                    id="goal-current"
-                    type="number"
-                    step="any"
-                    min={0}
-                    required
-                    value={form.current_value}
-                    onChange={(e) => setForm((f) => ({ ...f, current_value: e.target.value }))}
-                    className="text-xs font-mono"
-                  />
+              <div className="space-y-3 pt-2 border-t border-border/50">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-muted-foreground">Hedef yönü</span>
+                  <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, direction: 'increase' }))}
+                      className={cn(
+                        'px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors',
+                        form.direction === 'increase'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Artır (↑)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          direction: 'decrease',
+                          start_value: f.start_value || f.current_value,
+                        }))
+                      }
+                      className={cn(
+                        'px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors',
+                        form.direction === 'decrease'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Azalt (↓)
+                    </button>
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <label htmlFor="goal-target" className="text-[11px] font-medium text-muted-foreground">
-                    Hedef
-                  </label>
-                  <Input
-                    id="goal-target"
-                    type="number"
-                    step="any"
-                    min={0.01}
-                    required
-                    value={form.target_value}
-                    onChange={(e) => setForm((f) => ({ ...f, target_value: e.target.value }))}
-                    className="text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="goal-unit" className="text-[11px] font-medium text-muted-foreground">
-                    Birim
-                  </label>
-                  <Input
-                    id="goal-unit"
-                    required
-                    placeholder="₺, USD, Kitap..."
-                    value={form.unit}
-                    onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
-                    className="text-xs"
-                  />
+
+                <div
+                  className={cn(
+                    'grid gap-2',
+                    form.direction === 'decrease' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                  )}
+                >
+                  {form.direction === 'decrease' && (
+                    <div className="space-y-1">
+                      <label htmlFor="goal-start" className="text-[11px] font-medium text-muted-foreground">
+                        Başlangıç
+                      </label>
+                      <Input
+                        id="goal-start"
+                        type="number"
+                        step="any"
+                        min={0}
+                        placeholder="Örn: 95"
+                        value={form.start_value}
+                        onChange={(e) => setForm((f) => ({ ...f, start_value: e.target.value }))}
+                        className="text-xs font-mono"
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label htmlFor="goal-current" className="text-[11px] font-medium text-muted-foreground">
+                      Mevcut
+                    </label>
+                    <Input
+                      id="goal-current"
+                      type="number"
+                      step="any"
+                      min={0}
+                      required
+                      value={form.current_value}
+                      onChange={(e) => setForm((f) => ({ ...f, current_value: e.target.value }))}
+                      className="text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="goal-target" className="text-[11px] font-medium text-muted-foreground">
+                      Hedef
+                    </label>
+                    <Input
+                      id="goal-target"
+                      type="number"
+                      step="any"
+                      min={0.01}
+                      required
+                      value={form.target_value}
+                      onChange={(e) => setForm((f) => ({ ...f, target_value: e.target.value }))}
+                      className="text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="goal-unit" className="text-[11px] font-medium text-muted-foreground">
+                      Birim
+                    </label>
+                    <Input
+                      id="goal-unit"
+                      required
+                      placeholder="₺, Kilo, Kitap..."
+                      value={form.unit}
+                      onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
+                      className="text-xs"
+                    />
+                  </div>
                 </div>
               </div>
             )}
