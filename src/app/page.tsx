@@ -19,14 +19,10 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Banknote,
-  Moon,
   CalendarClock,
-  Sun,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { PageHeader } from '@/components/layout/page-header'
-import { DashboardRoutineStrip } from '@/components/routines/dashboard-routine-strip'
-import { EveningCheckinModal } from '@/components/modals/evening-checkin-modal'
 
 import {
   calculateNetWorth,
@@ -57,7 +53,6 @@ import type {
   DebtInstallment,
   Transaction,
   Subscription,
-  Project,
   Investment,
   Income,
 } from '@/types/database'
@@ -69,7 +64,6 @@ export default function DashboardPage() {
   const [debtInstallments, setDebtInstallments] = useState<DebtInstallment[]>([])
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
-  const [projects, setProjects] = useState<Project[]>([])
   const [investments, setInvestments] = useState<Investment[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
   const [cardTxActivity, setCardTxActivity] = useState<Array<{ card_id: string | null; date: string | null }>>([])
@@ -79,7 +73,6 @@ export default function DashboardPage() {
   const [marketRates, setMarketRates] = useState<Record<string, number>>({ USD: 35.0, EUR: 38.0 })
   const [scopeFilter, setScopeFilter] = useState<EntityScopeFilter>('all')
   const [loading, setLoading] = useState(true)
-  const [isEveningCheckinOpen, setIsEveningCheckinOpen] = useState(false)
 
   useEffect(() => {
     async function loadDashboardData() {
@@ -93,7 +86,6 @@ export default function DashboardPage() {
           { data: dbts },
           { data: txs },
           { data: subs },
-          { data: prjs },
           invsRes,
           incsRes,
           instsRes,
@@ -106,7 +98,6 @@ export default function DashboardPage() {
           supabase.from('debts').select('*').eq('status', 'Açık'),
           supabase.from('transactions').select('*').gte('date', startOfMonth).order('date', { ascending: false }),
           supabase.from('subscriptions').select('*').eq('status', 'Aktif'),
-          supabase.from('projects').select('*'),
           supabase.from('investments').select('*'),
           supabase.from('incomes').select('*'),
           supabase.from('debt_installments').select('*').eq('status', 'Bekliyor'),
@@ -128,7 +119,6 @@ export default function DashboardPage() {
         if (dbts) setDebts(dbts)
         if (txs) setTransactions(txs)
         if (subs) setSubscriptions(subs)
-        if (prjs) setProjects(prjs)
         if (instsRes?.data) setDebtInstallments(instsRes.data)
         if (invsRes?.data) setInvestments(invsRes.data)
         if (incsRes?.data) setIncomes(incsRes.data)
@@ -398,12 +388,6 @@ export default function DashboardPage() {
     [scopedCards, scopedCardTxActivity, scopedCardStatementActivity]
   )
 
-  // 7. Capacity rule (Active planning + dev >= 2)
-  const activeDevProjects = projects.filter(
-    (p) => p.status === 'Planlama' || p.status === 'Geliştirmede'
-  )
-  const isCapacityFull = activeDevProjects.length >= 2
-
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -428,27 +412,9 @@ export default function DashboardPage() {
       {/* Top Welcome & Quick Actions */}
       <PageHeader
         title="Genel Bakış"
-        description="Finansal durumunuz, yaklaşan ödemeleriniz ve aktif projeleriniz"
+        description="Finansal durumunuz ve yaklaşan ödemeleriniz"
         actions={
           <>
-            <Link href="/today" className="flex-1 sm:flex-initial">
-              <Button
-                variant="outline"
-                className="w-full sm:w-auto gap-2 h-9 text-xs border-amber-500/30 text-amber-400 hover:bg-amber-500/10 hover:text-amber-300"
-              >
-                <Sun className="h-4 w-4" />
-                Bugün
-              </Button>
-            </Link>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsEveningCheckinOpen(true)}
-              className="flex-1 sm:flex-initial gap-2 h-9 text-xs border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
-            >
-              <Moon className="h-4 w-4" />
-              Gün Sonu Check-in
-            </Button>
             <Link href="/import" className="flex-1 sm:flex-initial">
               <Button className="w-full sm:w-auto gap-2 shadow-sm h-9 text-xs font-semibold">
                 <Receipt className="h-4 w-4" />
@@ -464,30 +430,6 @@ export default function DashboardPage() {
           </>
         }
       />
-
-      {/* 3-Saniyelik Günlük Rutin Şeridi */}
-      <DashboardRoutineStrip onOpenEveningCheckin={() => setIsEveningCheckinOpen(true)} />
-
-      {/* Focus Gate Capacity Warning */}
-      {isCapacityFull && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-300 shadow-sm flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-400 mt-0.5" />
-          <div className="flex-1">
-            <div className="font-semibold text-sm">
-              Aktif Proje Sınırı ({activeDevProjects.length}/2 Proje)
-            </div>
-            <div className="mt-0.5 text-xs text-amber-200/80">
-              Şu anda aynı anda <strong>{activeDevProjects.map((p) => p.name).join(', ')}</strong> projelerini geliştiriyorsunuz. 
-              Odak kuralınız gereği yeni bir projeye başlamadan önce mevcut projelerden birini tamamlayın veya arşivleyin.
-            </div>
-          </div>
-          <Link href="/projects">
-            <Button size="sm" variant="outline" className="text-xs border-amber-500/40 hover:bg-amber-500/20 text-amber-200">
-              Projeleri Gör
-            </Button>
-          </Link>
-        </div>
-      )}
 
       {/* Kapsam Filtresi (Tümü / Kişisel / Startup / Ortak) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -893,9 +835,8 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* 6-Month Cash Load Forecast */}
-        <Card className="border-border bg-card shadow-sm">
+      {/* 6-Month Cash Load Forecast */}
+      <Card className="border-border bg-card shadow-sm">
           <CardHeader className="pb-4">
             <div className="flex items-center justify-between">
               <div>
@@ -956,57 +897,6 @@ export default function DashboardPage() {
             })()}
           </CardContent>
         </Card>
-
-        {/* Active Projects Quick Summary */}
-        <Card className="border-border bg-card shadow-sm">
-          <CardHeader className="pb-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Aktif Projeler</CardTitle>
-                <CardDescription className="text-xs">
-                  Geliştirilmekte olan projeler ve bütçe sınırları
-                </CardDescription>
-              </div>
-              <Link href="/projects">
-                <Button variant="ghost" size="sm" className="text-xs">
-                  Tüm Projeler →
-                </Button>
-              </Link>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {projects.length === 0 ? (
-              <div className="p-6 text-center text-xs text-muted-foreground font-sans">
-                Henüz aktif bir proje yok. Yeni bir fikir ekleyin veya proje başlatın.
-              </div>
-            ) : (
-              <div className="divide-y divide-border/50 -my-2">
-                {projects.slice(0, 3).map((prj) => (
-                  <Link key={prj.id} href={`/projects/${prj.slug}`} className="block">
-                    <div className="flex items-center justify-between py-2.5 px-1 hover:bg-muted/20 transition-colors cursor-pointer rounded-lg">
-                      <div>
-                        <div className="text-xs font-semibold text-foreground">{prj.name}</div>
-                        <div className="text-[11px] text-muted-foreground capitalize mt-0.5">
-                          {prj.status} • {prj.project_type || 'Proje'}
-                        </div>
-                      </div>
-                      <Badge variant="outline" className="text-[11px] font-mono">
-                        {prj.status}
-                      </Badge>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <EveningCheckinModal
-        isOpen={isEveningCheckinOpen}
-        onClose={() => setIsEveningCheckinOpen(false)}
-        projects={projects}
-      />
     </div>
   )
 }

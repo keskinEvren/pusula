@@ -365,7 +365,7 @@ function AgendaContent() {
       const result = await supabase.from('agenda_items').update({ plan_date: todayStr }).eq('id', item.id).select('id').single()
       requireMutationData(result, 'Ajanda taşıma işlemi doğrulanamadı.')
       setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, plan_date: todayStr } : i)))
-      toast.success(`✨ "${item.title}" bugünün ajandasına aktarıldı!`)
+      toast.success(`"${item.title}" bugünün ajandasına aktarıldı!`)
     } catch (err: any) {
       toast.error(err.message || 'Ajanda maddesi taşınamadı.')
     }
@@ -381,7 +381,7 @@ function AgendaContent() {
       if (rows.length !== ids.length) throw new Error('Bazı ajanda kayıtları backend tarafından güncellenmedi.')
       const uncompletedIds = new Set(uncompletedItems.map((i) => i.id))
       setItems((prev) => prev.map((i) => (uncompletedIds.has(i.id) ? { ...i, plan_date: todayStr } : i)))
-      toast.success(`✨ ${uncompletedItems.length} görev bugünün ajandasına aktarıldı!`)
+      toast.success(`${uncompletedItems.length} görev bugünün ajandasına aktarıldı!`)
       setSelectedDate(todayStr)
     } catch (err: any) {
       toast.error(err.message || 'Ajanda maddeleri taşınamadı.')
@@ -411,7 +411,7 @@ function AgendaContent() {
             : i
         )
       )
-      toast.success(`✨ "${item.title}" geçmiş plan gününde tamamlandı olarak kaydedildi.`)
+      toast.success(`"${item.title}" geçmiş plan gününde tamamlandı olarak kaydedildi.`)
     } catch (err: any) {
       toast.error(err.message || 'Geç tamamlama işlemi gerçekleştirilemedi.')
     }
@@ -431,9 +431,9 @@ function AgendaContent() {
       setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, plan_date: targetDate } : i)))
       setSchedulingItem(null)
       if (targetDate === todayStr) {
-        toast.success(`✨ "${item.title}" bugünün ajandasına planlandı!`)
+        toast.success(`"${item.title}" bugünün ajandasına planlandı!`)
       } else {
-        toast.success(`✨ "${item.title}" ${formatDisplayDate(targetDate)} gününe planlandı!`)
+        toast.success(`"${item.title}" ${formatDisplayDate(targetDate)} gününe planlandı!`)
       }
     } catch (err: any) {
       toast.error(err.message || 'Tarih atanamadı.')
@@ -1680,7 +1680,7 @@ function AgendaContent() {
             placeholder={
               quickIsBacklog
                 ? 'Tarihsiz görev havuzuna ne eklemek istersiniz?'
-                : 'Bugün neye odaklanacaksın? (Örn: Watchpath auth mimarisi, Sunucu faturasını öde...)'
+                : 'Bugün neye odaklanacaksın? (Örn: API entegrasyonu, Fatura ödemesi...)'
             }
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}

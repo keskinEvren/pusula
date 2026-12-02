@@ -11,17 +11,12 @@ import {
   ChevronRight,
   Plus,
   Search,
-  ShieldCheck,
   User,
   LogOut,
   ReceiptText,
   UploadCloud,
-  HandCoins,
-  Banknote,
   FolderKanban,
   ChevronDown,
-  TrendingUp,
-  Orbit,
   BookOpen,
   CalendarCheck,
   Play,
@@ -210,9 +205,6 @@ export function Header({ onOpenMobileMenu, onOpenQuickCapture }: HeaderProps) {
             className="w-full bg-transparent text-foreground placeholder:text-muted-foreground/60 outline-none text-xs"
             aria-label="Hareketlerde ara"
           />
-          <kbd className="hidden lg:inline-flex items-center gap-0.5 rounded border border-border/60 bg-background/80 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground select-none shrink-0 ml-1">
-            <span className="text-xs">⌘</span>K
-          </kbd>
         </div>
       </form>
 
@@ -288,120 +280,68 @@ export function Header({ onOpenMobileMenu, onOpenQuickCapture }: HeaderProps) {
           </Button>
 
           {isQuickAddOpen && (
-            <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-2xl z-50 animate-in fade-in-50 zoom-in-95 space-y-2">
-              {/* Finans */}
-              <div className="space-y-0.5">
-                <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                  Finans
-                </div>
-                {onOpenQuickCapture && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsQuickAddOpen(false)
-                      onOpenQuickCapture()
-                    }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold hover:bg-primary/10 text-primary transition-colors group text-left"
-                  >
+            <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl z-50 animate-in fade-in-50 zoom-in-95 space-y-0.5">
+              {onOpenQuickCapture ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddOpen(false)
+                    onOpenQuickCapture()
+                  }}
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold hover:bg-primary/10 text-primary transition-colors group text-left"
+                >
+                  <span className="flex items-center gap-2.5">
                     <Plus className="h-3.5 w-3.5 text-primary group-hover:scale-110 transition-transform" />
-                    <span>Hızlı Harcama (Çekmece)</span>
-                  </button>
-                )}
+                    <span>Hızlı Harcama</span>
+                  </span>
+                  <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border border-primary/30 bg-background/80 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+                    ⌘K
+                  </kbd>
+                </button>
+              ) : (
                 <Link
                   href="/transactions?new=true"
                   onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
+                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
                 >
                   <ReceiptText className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Manuel Hareket Formu</span>
+                  <span>Yeni Hareket</span>
                 </Link>
-                <Link
-                  href="/import"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <UploadCloud className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Ekstre İçe Aktar</span>
-                </Link>
-                <Link
-                  href="/debts?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <HandCoins className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Borç / Alacak</span>
-                </Link>
-                <Link
-                  href="/incomes?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <Banknote className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Gelir Kalemi</span>
-                </Link>
-                <Link
-                  href="/investments?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <TrendingUp className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Yatırım</span>
-                </Link>
-              </div>
-
-              {/* Çalışma */}
-              <div className="pt-1.5 border-t border-border/50 space-y-0.5">
-                <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                  Çalışma
-                </div>
-                <Link
-                  href="/agenda?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <CalendarCheck className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Ajanda Maddesi</span>
-                </Link>
-                <Link
-                  href="/projects?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <FolderKanban className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Proje / Fikir</span>
-                </Link>
-              </div>
-
-              {/* Kişisel */}
-              <div className="pt-1.5 border-t border-border/50 space-y-0.5">
-                <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                  Kişisel
-                </div>
-                <Link
-                  href="/routines?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <Orbit className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Rutin</span>
-                </Link>
-                <Link
-                  href="/journal?new=true"
-                  onClick={() => setIsQuickAddOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                  <span>Yeni Günlük Notu</span>
-                </Link>
-              </div>
+              )}
+              <Link
+                href="/import"
+                onClick={() => setIsQuickAddOpen(false)}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
+              >
+                <UploadCloud className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                <span>Ekstre İçe Aktar</span>
+              </Link>
+              <Link
+                href="/agenda?new=true"
+                onClick={() => setIsQuickAddOpen(false)}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
+              >
+                <CalendarCheck className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                <span>Yeni Ajanda Maddesi</span>
+              </Link>
+              <Link
+                href="/journal?new=true"
+                onClick={() => setIsQuickAddOpen(false)}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                <span>Yeni Günlük Notu</span>
+              </Link>
+              <Link
+                href="/projects?new=true"
+                onClick={() => setIsQuickAddOpen(false)}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted text-foreground/90 transition-colors group"
+              >
+                <FolderKanban className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                <span>Yeni Proje / Fikir</span>
+              </Link>
             </div>
           )}
-        </div>
-
-        {/* Canlı Rozet (Masaüstünde) */}
-        <div className="hidden xl:flex items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success border border-success/30">
-          <ShieldCheck className="h-3 w-3" />
-          <span>Canlı</span>
         </div>
 
         {/* Kullanıcı Email Rozeti */}

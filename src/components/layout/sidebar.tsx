@@ -219,13 +219,8 @@ export function Sidebar({ isMobileOpen = false, onClose }: SidebarProps) {
         </div>
 
         {/* Footer Info */}
-        <div className="border-t border-border p-3.5">
-          <div className="rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground border border-border/40">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-foreground text-[11px]">Pusula v1.0</span>
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground/80">Kişisel Yönetim Sistemi</div>
-          </div>
+        <div className="border-t border-border px-4 py-3 text-[11px] text-muted-foreground/70">
+          Pusula v1.0
         </div>
       </aside>
     </>

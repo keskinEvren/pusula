@@ -206,16 +206,6 @@ export default function TodayPage() {
       }
       setNextActionDrafts(drafts)
 
-      // Preload today's freeform/daily journal note (never fall back to weekly_retro)
-      const existingTodayJournal =
-        loadedJournals.find(
-          (j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro'
-        ) ?? null
-      if (existingTodayJournal) {
-        setJournalTitle(existingTodayJournal.title)
-        setJournalContent(existingTodayJournal.content)
-      }
-
       // Preload this week's weekly_retro if present
       const existingRetro = loadedJournals.find(
         (j) =>
@@ -442,7 +432,7 @@ export default function TodayPage() {
       return
     }
 
-    const cleanTitle = journalTitle.trim() || `${todayStr} Gün Özeti`
+    const cleanTitle = journalTitle.trim() || `${todayStr} Notu`
     const wordCount = countWords(cleanContent)
 
     setJournalSaving(true)
@@ -453,55 +443,29 @@ export default function TodayPage() {
       } = await supabase.auth.getUser()
       if (!user) throw new Error('Oturum açılmamış.')
 
-      const existing =
-        journalEntries.find(
-          (j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro'
-        ) ?? null
+      const inserted = requireMutationData(
+        await supabase
+          .from('journal_entries')
+          .insert({
+            user_id: user.id,
+            entry_date: todayStr,
+            title: cleanTitle,
+            content: cleanContent,
+            mood: 'calm',
+            template_type: 'freeform',
+            tags: [],
+            pinned: false,
+            word_count: wordCount,
+          })
+          .select()
+          .single(),
+        'Günlük kaydedilemedi.'
+      )
 
-      if (existing) {
-        const updated = requireMutationData(
-          await supabase
-            .from('journal_entries')
-            .update({
-              title: cleanTitle,
-              content: cleanContent,
-              mood: existing.mood || 'calm',
-              word_count: wordCount,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', existing.id)
-            .select()
-            .single(),
-          'Günlük güncellenemedi.'
-        )
-
-        setJournalEntries((prev) =>
-          prev.map((j) => (j.id === existing.id ? (updated as JournalEntry) : j))
-        )
-        toast.success('Bugünün günlük notu güncellendi.')
-      } else {
-        const inserted = requireMutationData(
-          await supabase
-            .from('journal_entries')
-            .insert({
-              user_id: user.id,
-              entry_date: todayStr,
-              title: cleanTitle,
-              content: cleanContent,
-              mood: 'calm',
-              template_type: 'freeform',
-              tags: [],
-              pinned: false,
-              word_count: wordCount,
-            })
-            .select()
-            .single(),
-          'Günlük kaydedilemedi.'
-        )
-
-        setJournalEntries((prev) => [inserted as JournalEntry, ...prev])
-        toast.success('Bugünün günlük notu kaydedildi.')
-      }
+      setJournalEntries((prev) => [inserted as JournalEntry, ...prev])
+      setJournalTitle('')
+      setJournalContent('')
+      toast.success('Günlük notu kaydedildi.')
     } catch (err) {
       toast.error(getSupabaseErrorMessage(err, 'Günlük kaydedilemedi.'))
     } finally {
@@ -643,23 +607,15 @@ export default function TodayPage() {
           </Badge>
         }
         actions={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsEveningCheckinOpen(true)}
-              className="flex-1 sm:flex-initial gap-2 h-9 text-xs border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
-            >
-              <Moon className="h-4 w-4" />
-              Gün Sonu Check-in
-            </Button>
-            <Link href="/agenda" className="flex-1 sm:flex-initial">
-              <Button variant="outline" className="w-full sm:w-auto gap-2 h-9 text-xs">
-                <CalendarCheck className="h-4 w-4" />
-                Ajanda
-              </Button>
-            </Link>
-          </>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsEveningCheckinOpen(true)}
+            className="flex-1 sm:flex-initial gap-2 h-9 text-xs border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
+          >
+            <Moon className="h-4 w-4" />
+            Gün Sonu Check-in
+          </Button>
         }
       />
 
@@ -1262,42 +1218,49 @@ export default function TodayPage() {
                 </CardHeader>
 
                 <CardContent>
-                  <form onSubmit={handleSaveQuickJournal} className="space-y-3">
-                    <Input
-                      value={journalTitle}
-                      onChange={(e) => setJournalTitle(e.target.value)}
-                      placeholder={`Başlık (opsiyonel — varsayılan: ${todayStr} Gün Özeti)`}
-                      className="h-9 text-xs"
-                    />
+                  {(() => {
+                    const todayNotesCount = journalEntries.filter(
+                      (j) => j.entry_date === todayStr && j.template_type !== 'weekly_retro'
+                    ).length
+                    return (
+                      <form onSubmit={handleSaveQuickJournal} className="space-y-3">
+                        <Input
+                          value={journalTitle}
+                          onChange={(e) => setJournalTitle(e.target.value)}
+                          placeholder={`Başlık (opsiyonel — varsayılan: ${todayStr} Notu)`}
+                          className="h-9 text-xs"
+                        />
 
-                    <Textarea
-                      value={journalContent}
-                      onChange={(e) => setJournalContent(e.target.value)}
-                      placeholder="Bugün nasıl geçti, neyi ilerlettin veya zihninde ne var?"
-                      rows={4}
-                      className="text-sm resize-y"
-                    />
+                        <Textarea
+                          value={journalContent}
+                          onChange={(e) => setJournalContent(e.target.value)}
+                          placeholder="Bugün nasıl geçti, neyi ilerlettin veya zihninde ne var?"
+                          rows={4}
+                          className="text-sm resize-y"
+                        />
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-muted-foreground">
-                        {countWords(journalContent)} kelime
-                        {snapshot.todayJournal ? ' • Bugünkü kayıt düzenleniyor' : ''}
-                      </span>
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={journalSaving || !journalContent.trim()}
-                        className="h-8 px-3.5 gap-1.5 text-xs"
-                      >
-                        {journalSaving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Save className="h-3.5 w-3.5" />
-                        )}
-                        <span>{snapshot.todayJournal ? 'Güncelle' : 'Kaydet'}</span>
-                      </Button>
-                    </div>
-                  </form>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground">
+                            {countWords(journalContent)} kelime
+                            {todayNotesCount > 0 ? ` • Bugün ${todayNotesCount} not kaydedildi` : ''}
+                          </span>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={journalSaving || !journalContent.trim()}
+                            className="h-8 px-3.5 gap-1.5 text-xs"
+                          >
+                            {journalSaving ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Save className="h-3.5 w-3.5" />
+                            )}
+                            <span>Kaydet</span>
+                          </Button>
+                        </div>
+                      </form>
+                    )
+                  })()}
                 </CardContent>
               </Card>
             </div>
