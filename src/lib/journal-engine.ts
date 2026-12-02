@@ -93,16 +93,9 @@ Bugünden geleceğe bir anı kalsaydı bu ne olurdu?`,
   weekly_retro: {
     key: 'weekly_retro',
     title: 'Haftalık Kapanış & Rota Tayini',
-    description: 'Haftayı arkana al ve gelecek haftanın Kuzey Yıldızını belirle.',
+    description: 'Haftayı arkana al ve gelecek haftanın odağını belirle.',
     icon: 'compass',
-    content: `### 📊 1. Haftanın Değerlendirmesi
-Bu hafta projelerim, zihnim ve enerjim genel olarak nasıl aktı?
-
-### 💡 2. En Büyük İçgörü / Öğrenilen Ders
-Bu haftadan cebime koyduğum en değerli farkındalık nedir?
-
-### 🎯 3. Gelecek Haftanın Kuzey Yıldızı (MIT)
-Önümüzdeki hafta tek bir şeyi başaracak olsaydım bu ne olurdu?`,
+    content: `Bu hafta öne çıkanlar:\n\n\nÖğrendiğim / fark ettiğim:\n\n\nGelecek haftanın odağı:\n`,
   },
 }
 
@@ -133,6 +126,8 @@ export interface FilterJournalOptions {
   query?: string
   templateType?: string
   pinnedOnly?: boolean
+  tag?: string
+  date?: string
 }
 
 export function filterJournalEntries(
@@ -145,11 +140,24 @@ export function filterJournalEntries(
   result.sort((a, b) => {
     if (a.pinned && !b.pinned) return -1
     if (!a.pinned && b.pinned) return 1
-    return b.entry_date.localeCompare(a.entry_date)
+    const dateCmp = b.entry_date.localeCompare(a.entry_date)
+    if (dateCmp !== 0) return dateCmp
+    return (b.updated_at || '').localeCompare(a.updated_at || '')
   })
 
   if (options.pinnedOnly) {
     result = result.filter((e) => e.pinned)
+  }
+
+  if (options.date) {
+    result = result.filter((e) => e.entry_date === options.date)
+  }
+
+  if (options.tag) {
+    const targetTag = options.tag.toLocaleLowerCase('tr-TR')
+    result = result.filter((e) =>
+      (e.tags || []).some((t) => t.toLocaleLowerCase('tr-TR') === targetTag)
+    )
   }
 
   if (options.mood && options.mood !== 'all') {
@@ -161,12 +169,12 @@ export function filterJournalEntries(
   }
 
   if (options.query && options.query.trim()) {
-    const q = options.query.toLowerCase().trim()
+    const q = options.query.toLocaleLowerCase('tr-TR').trim()
     result = result.filter(
       (e) =>
-        e.title.toLowerCase().includes(q) ||
-        e.content.toLowerCase().includes(q) ||
-        e.tags.some((t) => t.toLowerCase().includes(q))
+        e.title.toLocaleLowerCase('tr-TR').includes(q) ||
+        e.content.toLocaleLowerCase('tr-TR').includes(q) ||
+        (e.tags || []).some((t) => t.toLocaleLowerCase('tr-TR').includes(q))
     )
   }
 
@@ -229,8 +237,8 @@ export function calculateJournalMetrics(
   let writingStreak = 0
   const dateSet = new Set(uniqueDates)
 
-  // Referans tarihten geriye doğru say
-  let check = new Date(referenceDateStr)
+  // Referans tarihten geriye doğru say (yerel tarih parse ederek UTC kaymasını önle)
+  let check = parseLocalYmd(referenceDateStr)
   const todayStr = referenceDateStr
 
   // Eğer bugün yazıldıysa streak 1'den başlar, yazılmadıysa dünden sayarız
@@ -406,3 +414,300 @@ Yatırımlar ve portföy modülünü DCA kademeli alım formülüyle kuruşu kur
     updated_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
   },
 ]
+
+// ---------------------------------------------------------------------------
+// Yerel Tarih Yardımcısı (UTC kaymasını önler)
+// ---------------------------------------------------------------------------
+
+export function parseLocalYmd(ymd: string): Date {
+  const parts = (ymd || '').split('-').map(Number)
+  const y = parts[0]
+  const m = parts[1]
+  const d = parts[2]
+  if (!y || !m || !d) return new Date(NaN)
+  return new Date(y, m - 1, d, 0, 0, 0, 0)
+}
+
+function subtractMonthsClamped(base: Date, months: number): Date {
+  const targetYear = base.getFullYear()
+  const targetMonthIndex = base.getMonth() - months
+  const firstOfTarget = new Date(targetYear, targetMonthIndex, 1, 0, 0, 0, 0)
+  const lastDayOfTarget = new Date(
+    firstOfTarget.getFullYear(),
+    firstOfTarget.getMonth() + 1,
+    0
+  ).getDate()
+  const clampedDay = Math.min(base.getDate(), lastDayOfTarget)
+  return new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth(), clampedDay, 0, 0, 0, 0)
+}
+
+// ---------------------------------------------------------------------------
+// Notion Tarzı "/" Komutları
+// ---------------------------------------------------------------------------
+
+export interface JournalSlashCommand {
+  command: string
+  label: string
+  description: string
+  insertText: string
+  isDynamicTime?: boolean
+}
+
+export const JOURNAL_SLASH_COMMANDS: JournalSlashCommand[] = [
+  {
+    command: 'gun',
+    label: 'Gün Sonu',
+    description: 'Akılda kalan, takılan ve yarına not',
+    insertText: 'Bugün akılda kalan:\n\n\nTakılan / yoran:\n\n\nYarına not:\n',
+  },
+  {
+    command: 'karar',
+    label: 'Karar Notu',
+    description: 'Bir kararı, nedenini ve vazgeçileni kaydet',
+    insertText: 'Karar:\n\n\nNeden:\n\n\nVazgeçtiğim / Risk:\n',
+  },
+  {
+    command: 'dugum',
+    label: 'Kafa Netleştirme',
+    description: 'Takıldığın bir konuyu yazarak çöz',
+    insertText: 'Mesele ne:\n\n\nNet olan:\n\n\nİlk küçük adım:\n',
+  },
+  {
+    command: 'hafta',
+    label: 'Haftalık Özet',
+    description: 'Haftayı değerlendir ve odağı belirle',
+    insertText: 'Bu hafta öne çıkanlar:\n\n\nÖğrendiğim / fark ettiğim:\n\n\nGelecek haftanın odağı:\n',
+  },
+  {
+    command: 'saat',
+    label: 'Saat Damgası',
+    description: 'Anlık saati satıra ekle',
+    insertText: '',
+    isDynamicTime: true,
+  },
+]
+
+export function getSlashCommandText(cmd: JournalSlashCommand, now: Date = new Date()): string {
+  if (cmd.isDynamicTime) {
+    const hh = String(now.getHours()).padStart(2, '0')
+    const mm = String(now.getMinutes()).padStart(2, '0')
+    return `[${hh}:${mm}] `
+  }
+  return cmd.insertText
+}
+
+export function filterSlashCommands(query: string): JournalSlashCommand[] {
+  const q = query.toLocaleLowerCase('tr-TR').trim()
+  if (!q) return JOURNAL_SLASH_COMMANDS
+  return JOURNAL_SLASH_COMMANDS.filter(
+    (c) =>
+      c.command.toLocaleLowerCase('tr-TR').includes(q) ||
+      c.label.toLocaleLowerCase('tr-TR').includes(q) ||
+      c.description.toLocaleLowerCase('tr-TR').includes(q)
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Aktivite Haritası (Heatmap)
+// ---------------------------------------------------------------------------
+
+export interface HeatmapDay {
+  dateStr: string
+  count: number
+  wordCount: number
+  level: 0 | 1 | 2 | 3 | 4
+  isFuture: boolean
+}
+
+export type HeatmapWeek = HeatmapDay[]
+
+function getWordLevel(count: number, wordCount: number): 0 | 1 | 2 | 3 | 4 {
+  if (count <= 0) return 0
+  if (wordCount >= 350) return 4
+  if (wordCount >= 150) return 3
+  if (wordCount >= 50) return 2
+  return 1
+}
+
+export function buildJournalHeatmap(
+  entries: JournalEntry[],
+  referenceDateStr: string = formatLocalDateInput(),
+  weeks: number = 52
+): HeatmapWeek[] {
+  const safeWeeks = Math.max(1, weeks)
+  const dayStats = new Map<string, { count: number; wordCount: number }>()
+
+  for (const entry of entries) {
+    const prev = dayStats.get(entry.entry_date) || { count: 0, wordCount: 0 }
+    const words = entry.word_count || countWords(entry.content)
+    dayStats.set(entry.entry_date, {
+      count: prev.count + 1,
+      wordCount: prev.wordCount + words,
+    })
+  }
+
+  const refDate = parseLocalYmd(referenceDateStr)
+  // Pazartesi = 0 ... Pazar = 6
+  const refDayIndex = (refDate.getDay() + 6) % 7
+  const currentWeekMonday = new Date(refDate)
+  currentWeekMonday.setDate(refDate.getDate() - refDayIndex)
+
+  const startMonday = new Date(currentWeekMonday)
+  startMonday.setDate(currentWeekMonday.getDate() - (safeWeeks - 1) * 7)
+
+  const grid: HeatmapWeek[] = []
+  for (let w = 0; w < safeWeeks; w++) {
+    const week: HeatmapDay[] = []
+    for (let d = 0; d < 7; d++) {
+      const cellDate = new Date(startMonday)
+      cellDate.setDate(startMonday.getDate() + w * 7 + d)
+      const dateStr = formatLocalDateInput(cellDate)
+      const isFuture = dateStr > referenceDateStr
+      const stat = dayStats.get(dateStr) || { count: 0, wordCount: 0 }
+      week.push({
+        dateStr,
+        count: stat.count,
+        wordCount: stat.wordCount,
+        level: isFuture ? 0 : getWordLevel(stat.count, stat.wordCount),
+        isFuture,
+      })
+    }
+    grid.push(week)
+  }
+
+  return grid
+}
+
+// ---------------------------------------------------------------------------
+// Geçmişte Bugün (On This Day)
+// ---------------------------------------------------------------------------
+
+export interface OnThisDayItem {
+  entry: JournalEntry
+  label: string
+}
+
+export function getOnThisDayEntries(
+  entries: JournalEntry[],
+  referenceDateStr: string = formatLocalDateInput()
+): OnThisDayItem[] {
+  const refDate = parseLocalYmd(referenceDateStr)
+  if (Number.isNaN(refDate.getTime())) return []
+
+  const refMonth = refDate.getMonth() + 1
+  const refDay = refDate.getDate()
+  const refYear = refDate.getFullYear()
+
+  const monthMilestones = [
+    { months: 1, label: '1 ay önce' },
+    { months: 3, label: '3 ay önce' },
+    { months: 6, label: '6 ay önce' },
+  ].map((m) => ({
+    dateStr: formatLocalDateInput(subtractMonthsClamped(refDate, m.months)),
+    label: m.label,
+  }))
+
+  const seenIds = new Set<string>()
+  const results: Array<OnThisDayItem & { orderWeight: number }> = []
+
+  for (const entry of entries) {
+    if (!entry.entry_date || entry.entry_date >= referenceDateStr) continue
+    if (seenIds.has(entry.id)) continue
+
+    const monthMatch = monthMilestones.find((m) => m.dateStr === entry.entry_date)
+    if (monthMatch) {
+      seenIds.add(entry.id)
+      const weight = parseInt(monthMatch.label, 10)
+      results.push({ entry, label: monthMatch.label, orderWeight: weight })
+      continue
+    }
+
+    const entryDate = parseLocalYmd(entry.entry_date)
+    if (
+      !Number.isNaN(entryDate.getTime()) &&
+      entryDate.getFullYear() < refYear &&
+      entryDate.getMonth() + 1 === refMonth &&
+      entryDate.getDate() === refDay
+    ) {
+      const yearsAgo = refYear - entryDate.getFullYear()
+      seenIds.add(entry.id)
+      results.push({
+        entry,
+        label: `${yearsAgo} yıl önce`,
+        orderWeight: yearsAgo * 12,
+      })
+    }
+  }
+
+  results.sort((a, b) => a.orderWeight - b.orderWeight)
+  return results.map(({ entry, label }) => ({ entry, label }))
+}
+
+// ---------------------------------------------------------------------------
+// Zaman Tüneli (Ay Ay Gruplama, Etiketler & Temiz Özet)
+// ---------------------------------------------------------------------------
+
+export interface JournalMonthGroup {
+  monthKey: string
+  monthLabel: string
+  entries: JournalEntry[]
+}
+
+const trMonthYearFormatter = new Intl.DateTimeFormat('tr-TR', {
+  month: 'long',
+  year: 'numeric',
+})
+
+export function groupJournalEntriesByMonth(entries: JournalEntry[]): JournalMonthGroup[] {
+  const sorted = [...entries].sort((a, b) => {
+    const dateCmp = b.entry_date.localeCompare(a.entry_date)
+    if (dateCmp !== 0) return dateCmp
+    return (b.updated_at || '').localeCompare(a.updated_at || '')
+  })
+
+  const groupsMap = new Map<string, JournalEntry[]>()
+  for (const entry of sorted) {
+    const monthKey = (entry.entry_date || '').slice(0, 7) || '0000-00'
+    const list = groupsMap.get(monthKey)
+    if (list) list.push(entry)
+    else groupsMap.set(monthKey, [entry])
+  }
+
+  return Array.from(groupsMap.entries()).map(([monthKey, groupEntries]) => {
+    let monthLabel = monthKey
+    const [y, m] = monthKey.split('-').map(Number)
+    if (y && m) {
+      const raw = trMonthYearFormatter.format(new Date(y, m - 1, 1))
+      monthLabel = raw.charAt(0).toLocaleUpperCase('tr-TR') + raw.slice(1)
+    }
+    return {
+      monthKey,
+      monthLabel,
+      entries: groupEntries,
+    }
+  })
+}
+
+export function extractAllJournalTags(entries: JournalEntry[]): Array<{ tag: string; count: number }> {
+  const counts = new Map<string, number>()
+  for (const entry of entries) {
+    for (const rawTag of entry.tags || []) {
+      const tag = rawTag.trim()
+      if (!tag) continue
+      counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+
+  return Array.from(counts.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'tr-TR'))
+}
+
+export function stripJournalFormatting(text: string): string {
+  if (!text) return ''
+  return text
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/[*_`~>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

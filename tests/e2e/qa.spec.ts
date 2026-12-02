@@ -244,6 +244,7 @@ test('journal: rejected update keeps error state and must not claim saved', asyn
   const entry = { id: '66666666-6666-4666-8666-666666666666', user_id: account.user_id, title: 'Original entry', content: 'Original body', entry_date: '2026-09-16', mood: 'calm', template_type: 'freeform', tags: [], pinned: false, word_count: 2 }
   await reset(request, { journal_entries: [entry] })
   await login(page); await page.goto('/journal')
+  await page.getByText('Original entry', { exact: true }).click()
   await page.getByLabel('Günün Başlığı', { exact: true }).fill('Changed entry')
   await request.post(`${fixture}/__qa/fail`, { data: { path: '/rest/v1/journal_entries', method: 'POST' } })
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click()

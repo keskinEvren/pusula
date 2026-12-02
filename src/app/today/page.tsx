@@ -39,9 +39,7 @@ import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import {
   countWords,
-  JOURNAL_MOODS,
   JOURNAL_TEMPLATES,
-  type JournalMood,
 } from '@/lib/journal-engine'
 import {
   addDays,
@@ -65,8 +63,6 @@ import type {
   RoutineLog,
   Transaction,
 } from '@/types/database'
-
-const MOOD_LIST = Object.values(JOURNAL_MOODS)
 
 function getSupabaseErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message
@@ -111,7 +107,6 @@ export default function TodayPage() {
   // Quick Journal State
   const [journalTitle, setJournalTitle] = useState('')
   const [journalContent, setJournalContent] = useState('')
-  const [journalMood, setJournalMood] = useState<JournalMood>('calm')
   const [journalSaving, setJournalSaving] = useState(false)
 
   // Weekly Review State
@@ -119,7 +114,6 @@ export default function TodayPage() {
   const [savingNextActionId, setSavingNextActionId] = useState<string | null>(null)
   const [retroTitle, setRetroTitle] = useState(`Haftalık Kapanış (${weekStartStr} – ${todayStr})`)
   const [retroContent, setRetroContent] = useState(JOURNAL_TEMPLATES.weekly_retro.content)
-  const [retroMood, setRetroMood] = useState<JournalMood>('reflective')
   const [retroSaving, setRetroSaving] = useState(false)
 
   // Evening Check-in Modal
@@ -220,7 +214,6 @@ export default function TodayPage() {
       if (existingTodayJournal) {
         setJournalTitle(existingTodayJournal.title)
         setJournalContent(existingTodayJournal.content)
-        setJournalMood(existingTodayJournal.mood as JournalMood)
       }
 
       // Preload this week's weekly_retro if present
@@ -233,7 +226,6 @@ export default function TodayPage() {
       if (existingRetro) {
         setRetroTitle(existingRetro.title)
         setRetroContent(existingRetro.content)
-        setRetroMood(existingRetro.mood as JournalMood)
       }
     } catch (err) {
       console.error('Today data load error:', err)
@@ -473,7 +465,7 @@ export default function TodayPage() {
             .update({
               title: cleanTitle,
               content: cleanContent,
-              mood: journalMood,
+              mood: existing.mood || 'calm',
               word_count: wordCount,
               updated_at: new Date().toISOString(),
             })
@@ -496,7 +488,7 @@ export default function TodayPage() {
               entry_date: todayStr,
               title: cleanTitle,
               content: cleanContent,
-              mood: journalMood,
+              mood: 'calm',
               template_type: 'freeform',
               tags: [],
               pinned: false,
@@ -578,7 +570,7 @@ export default function TodayPage() {
             .update({
               title: cleanTitle,
               content: cleanContent,
-              mood: retroMood,
+              mood: existingRetro.mood || 'calm',
               word_count: wordCount,
               updated_at: new Date().toISOString(),
             })
@@ -591,7 +583,7 @@ export default function TodayPage() {
         setJournalEntries((prev) =>
           prev.map((j) => (j.id === existingRetro.id ? (updated as JournalEntry) : j))
         )
-        toast.success('Haftalık kapanış retrospektifi güncellendi.')
+        toast.success('Haftalık kapanış özeti güncellendi.')
       } else {
         const inserted = requireMutationData(
           await supabase
@@ -601,7 +593,7 @@ export default function TodayPage() {
               entry_date: todayStr,
               title: cleanTitle,
               content: cleanContent,
-              mood: retroMood,
+              mood: 'calm',
               template_type: 'weekly_retro',
               tags: ['haftalık-kapanış'],
               pinned: false,
@@ -613,7 +605,7 @@ export default function TodayPage() {
         )
 
         setJournalEntries((prev) => [inserted as JournalEntry, ...prev])
-        toast.success('Haftalık kapanış seyir defterine kaydedildi!')
+        toast.success('Haftalık kapanış günlüğe kaydedildi!')
       }
     } catch (err) {
       toast.error(getSupabaseErrorMessage(err, 'Haftalık retro kaydedilemedi.'))
@@ -1257,41 +1249,20 @@ export default function TodayPage() {
                       <span>Günün Hızlı Notu</span>
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Bugüne ait ruh halini ve kısa muhasebeni kaydet
+                      Bugüne ait kısa notunu kaydet
                     </CardDescription>
                   </div>
                   <Link
                     href="/journal"
                     className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
                   >
-                    <span>Seyir Defteri</span>
+                    <span>Günlük</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </CardHeader>
 
                 <CardContent>
                   <form onSubmit={handleSaveQuickJournal} className="space-y-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {MOOD_LIST.map((m) => {
-                        const active = journalMood === m.key
-                        return (
-                          <button
-                            key={m.key}
-                            type="button"
-                            onClick={() => setJournalMood(m.key)}
-                            className={cn(
-                              'rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                              active
-                                ? m.color
-                                : 'border-border/60 bg-background/50 text-muted-foreground hover:text-foreground'
-                            )}
-                          >
-                            {m.label.split(' / ')[0]}
-                          </button>
-                        )
-                      })}
-                    </div>
-
                     <Input
                       value={journalTitle}
                       onChange={(e) => setJournalTitle(e.target.value)}
@@ -1625,7 +1596,7 @@ export default function TodayPage() {
                       <span>Haftalık Retro Günlüğü</span>
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Seyir Defteri&apos;ne `Haftalık Kapanış` şablonuyla kaydedilir
+                      Günlüğe haftalık özet olarak kaydedilir
                     </CardDescription>
                   </div>
                   <Link
@@ -1639,27 +1610,6 @@ export default function TodayPage() {
 
                 <CardContent>
                   <form onSubmit={handleSaveWeeklyRetro} className="space-y-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {MOOD_LIST.map((m) => {
-                        const active = retroMood === m.key
-                        return (
-                          <button
-                            key={m.key}
-                            type="button"
-                            onClick={() => setRetroMood(m.key)}
-                            className={cn(
-                              'rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                              active
-                                ? m.color
-                                : 'border-border/60 bg-background/50 text-muted-foreground hover:text-foreground'
-                            )}
-                          >
-                            {m.label.split(' / ')[0]}
-                          </button>
-                        )
-                      })}
-                    </div>
-
                     <Input
                       value={retroTitle}
                       onChange={(e) => setRetroTitle(e.target.value)}

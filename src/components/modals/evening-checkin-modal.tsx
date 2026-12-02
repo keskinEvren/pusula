@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/lib/toast-context'
 import { formatDateToYmd, addDays } from '@/lib/routines-engine'
-import { countWords, JOURNAL_MOODS, type JournalMood } from '@/lib/journal-engine'
+import { countWords } from '@/lib/journal-engine'
 import type { Project, Routine, RoutineLog } from '@/types/database'
 
 interface EveningCheckinModalProps {
@@ -33,7 +33,6 @@ export function EveningCheckinModal({ isOpen, onClose, projects = [] }: EveningC
   const [routineStatuses, setRoutineStatuses] = useState<Record<string, RoutineActionStatus | null>>({})
 
   // Adım 2: Günlük özeti
-  const [mood, setMood] = useState<JournalMood>('calm')
   const [journalTitle, setJournalTitle] = useState('')
   const [journalContent, setJournalContent] = useState('')
 
@@ -139,7 +138,7 @@ export function EveningCheckinModal({ isOpen, onClose, projects = [] }: EveningC
         window.dispatchEvent(new Event('pusula:routines-changed'))
       }
 
-      // 2. Seyir defteri (not doluysa)
+      // 2. Günlük (not doluysa)
       const cleanContent = journalContent.trim()
       if (cleanContent) {
         const title = journalTitle.trim() || `Gün Sonu Kapanışı (${todayStr})`
@@ -148,7 +147,7 @@ export function EveningCheckinModal({ isOpen, onClose, projects = [] }: EveningC
           entry_date: todayStr,
           title,
           content: cleanContent,
-          mood,
+          mood: 'calm',
           template_type: 'freeform',
           tags: ['gun-sonu'],
           word_count: countWords(cleanContent),
@@ -273,28 +272,11 @@ export function EveningCheckinModal({ isOpen, onClose, projects = [] }: EveningC
             )}
           </div>
 
-          {/* 2. 1 Cümle Seyir Defteri */}
+          {/* 2. 1 Cümle Günlük Notu */}
           <div className="space-y-2.5 pt-2 border-t border-border/50">
             <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
               <Feather className="h-4 w-4 text-purple-400" />
               <span>2. Günün Notu (Opsiyonel)</span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {Object.values(JOURNAL_MOODS).map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => setMood(m.key)}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
-                    mood === m.key
-                      ? 'border-primary bg-primary/15 text-primary'
-                      : 'border-border/60 bg-muted/20 text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
             </div>
 
             <Input
