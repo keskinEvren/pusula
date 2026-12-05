@@ -409,7 +409,7 @@ function RoutinesPageContent() {
   const monthCalendarDays = generateMonthCalendar(calYear, calMonth, routines, routineLogs)
   const monthName = calendarMonthDate.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })
 
-  const timeBlocks: TimeBlock[] = ['morning', 'afternoon', 'evening', 'night']
+  const timeBlocks: TimeBlock[] = ['all_day', 'morning', 'afternoon', 'evening', 'night']
 
   if (isLoading) {
     return (
@@ -1233,6 +1233,7 @@ function RoutinesPageContent() {
                   setFormData({ ...formData, time_block: e.target.value as TimeBlock })
                 }
               >
+                <option value="all_day">Tüm Gün (Gün Boyu)</option>
                 <option value="morning">Sabah (06:00 - 12:00)</option>
                 <option value="afternoon">Gün İçi (12:00 - 18:00)</option>
                 <option value="evening">Akşam (18:00 - 00:00)</option>

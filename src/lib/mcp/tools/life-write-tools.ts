@@ -235,7 +235,7 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
         id: z.string().uuid().optional().describe('Varsa mevcut rutini günceller, yoksa yeni oluşturur'),
         title: z.string().min(1).max(160).optional(),
         icon: z.string().max(40).optional(),
-        time_block: z.enum(['morning', 'afternoon', 'evening', 'night']).optional(),
+        time_block: z.enum(['all_day', 'morning', 'afternoon', 'evening', 'night']).optional(),
         frequency: z.enum(['daily', 'weekdays', 'weekends', 'custom']).optional(),
         target_days: z
           .array(z.number().int().min(1).max(7))

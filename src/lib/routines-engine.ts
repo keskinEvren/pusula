@@ -1,6 +1,6 @@
 import { Routine, RoutineLog } from '@/types/database'
 
-export type TimeBlock = 'morning' | 'afternoon' | 'evening' | 'night'
+export type TimeBlock = 'all_day' | 'morning' | 'afternoon' | 'evening' | 'night'
 export type RoutineLogStatus = 'completed' | 'micro_dose' | 'kintsugi_repaired' | 'skipped' | 'frozen'
 
 export type DailyCompletionStatus = 'completed' | 'partial' | 'insufficient' | 'none'
@@ -202,6 +202,12 @@ export const TIME_BLOCK_META: Record<
   TimeBlock,
   { label: string; icon: string; timeRange: string; color: string }
 > = {
+  all_day: {
+    label: 'Tüm Gün',
+    icon: 'shield-check',
+    timeRange: '00:00 - 24:00',
+    color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+  },
   morning: {
     label: 'Sabah Ritüelleri',
     icon: 'sunrise',

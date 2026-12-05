@@ -17,10 +17,11 @@ import {
 } from '@/lib/routines-engine'
 
 const TIME_BLOCK_ORDER: Record<TimeBlock, number> = {
-  morning: 0,
-  afternoon: 1,
-  evening: 2,
-  night: 3,
+  all_day: 0,
+  morning: 1,
+  afternoon: 2,
+  evening: 3,
+  night: 4,
 }
 
 export interface TodayAgendaSummary {

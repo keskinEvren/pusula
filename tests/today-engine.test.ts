@@ -591,4 +591,29 @@ describe('today-engine', () => {
     expect(snapWithBonus.routines.bonusCompletedCount).toBe(1)
     expect(snapWithBonus.dailyScore).toEqual({ completed: 1, total: 1, percent: 100 })
   })
+
+  it('all_day rutinlerini activeForToday içinde sabah ve diğer zaman bloklarının önünde sıralar', () => {
+    const routines: Routine[] = [
+      makeRoutine({ id: 'r-eve', title: 'Akşam Kreatin', time_block: 'evening', order_index: 0 }),
+      makeRoutine({ id: 'r-morn', title: 'Sabah Tartı', time_block: 'morning', order_index: 0 }),
+      makeRoutine({ id: 'r-all', title: 'Temiz Beslen', time_block: 'all_day', order_index: 5 }),
+      makeRoutine({ id: 'r-aft', title: 'Öğle Yürüyüş', time_block: 'afternoon', order_index: 0 }),
+    ]
+
+    const snap = buildTodaySnapshot({
+      todayStr: TODAY,
+      agendaItems: [],
+      routines,
+      routineLogs: [],
+      projects: [],
+      journalEntries: [],
+    })
+
+    expect(snap.routines.activeForToday.map((r) => r.id)).toEqual([
+      'r-all',
+      'r-morn',
+      'r-aft',
+      'r-eve',
+    ])
+  })
 })

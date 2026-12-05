@@ -76,7 +76,9 @@ export function DashboardRoutineStrip({
   }, [todayStr])
 
   const activeTodayRoutines = routines.filter((r) => r.is_active && getRoutineStartDate(r) <= todayStr)
-  const currentBlockRoutines = activeTodayRoutines.filter((r) => r.time_block === currentBlock)
+  const currentBlockRoutines = activeTodayRoutines.filter(
+    (r) => r.time_block === currentBlock || r.time_block === 'all_day'
+  )
   const displayRoutines = currentBlockRoutines.length > 0 ? currentBlockRoutines : activeTodayRoutines.slice(0, 4)
 
   const frozenRoutineIds = new Set(

@@ -336,6 +336,7 @@ const PROJECT_TYPE_MAP: Record<string, string> = {
 }
 
 const ROUTINE_TIME_BLOCK_MAP: Record<string, string> = {
+  all_day: 'Tüm Gün',
   morning: 'Sabah',
   afternoon: 'Öğle',
   evening: 'Akşam',

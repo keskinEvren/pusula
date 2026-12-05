@@ -730,7 +730,7 @@ export interface Database {
           user_id: string
           title: string
           icon: string
-          time_block: 'morning' | 'afternoon' | 'evening' | 'night'
+          time_block: 'all_day' | 'morning' | 'afternoon' | 'evening' | 'night'
           frequency: 'daily' | 'weekdays' | 'weekends' | 'custom'
           target_days: number[] | null
           target_duration_minutes: number | null
@@ -747,7 +747,7 @@ export interface Database {
           user_id: string
           title: string
           icon?: string
-          time_block?: 'morning' | 'afternoon' | 'evening' | 'night'
+          time_block?: 'all_day' | 'morning' | 'afternoon' | 'evening' | 'night'
           frequency?: 'daily' | 'weekdays' | 'weekends' | 'custom'
           target_days?: number[] | null
           target_duration_minutes?: number | null
@@ -764,7 +764,7 @@ export interface Database {
           user_id?: string
           title?: string
           icon?: string
-          time_block?: 'morning' | 'afternoon' | 'evening' | 'night'
+          time_block?: 'all_day' | 'morning' | 'afternoon' | 'evening' | 'night'
           frequency?: 'daily' | 'weekdays' | 'weekends' | 'custom'
           target_days?: number[] | null
           target_duration_minutes?: number | null

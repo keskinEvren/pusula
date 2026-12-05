@@ -1184,7 +1184,7 @@ export default function TodayPage() {
                                 </p>
                                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
                                   <span className={cn('px-1.5 py-0 rounded border', blockMeta.color)}>
-                                    {blockMeta.label.split(' ')[0]}
+                                    {routine.time_block === 'all_day' ? blockMeta.label : blockMeta.label.split(' ')[0]}
                                   </span>
                                   {routine.is_optional && (
                                     <span className="px-1.5 py-0 rounded border border-violet-500/40 bg-violet-500/10 text-violet-400">

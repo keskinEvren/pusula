@@ -524,12 +524,17 @@ describe('Routines Engine Tests', () => {
   })
 
   describe('Constants', () => {
-    it('20. TIME_BLOCK_META 4 zaman dilimini doğru metadatalarla içermeli', () => {
+    it('20. TIME_BLOCK_META 5 zaman dilimini doğru metadatalarla içermeli', () => {
+      expect(TIME_BLOCK_META.all_day).toBeDefined()
       expect(TIME_BLOCK_META.morning).toBeDefined()
       expect(TIME_BLOCK_META.afternoon).toBeDefined()
       expect(TIME_BLOCK_META.evening).toBeDefined()
       expect(TIME_BLOCK_META.night).toBeDefined()
-      
+
+      expect(TIME_BLOCK_META.all_day.label).toBe('Tüm Gün')
+      expect(TIME_BLOCK_META.all_day.icon).toBeDefined()
+      expect(TIME_BLOCK_META.all_day.timeRange).toBeDefined()
+
       expect(TIME_BLOCK_META.morning.label).toBeDefined()
       expect(TIME_BLOCK_META.morning.icon).toBeDefined()
       expect(TIME_BLOCK_META.morning.timeRange).toBeDefined()
@@ -539,7 +544,7 @@ describe('Routines Engine Tests', () => {
       expect(INITIAL_SAMPLE_ROUTINES.length).toBeGreaterThan(0)
       INITIAL_SAMPLE_ROUTINES.forEach((r) => {
         expect(r.id).toBeDefined()
-        expect(['morning', 'afternoon', 'evening', 'night']).toContain(r.time_block)
+        expect(['all_day', 'morning', 'afternoon', 'evening', 'night']).toContain(r.time_block)
         expect(r.title).toBeDefined()
         expect(r.is_active).toBe(true)
       })
@@ -765,6 +770,19 @@ describe('Routines Engine Tests', () => {
       const optItem = summary.items.find((i) => i.routineId === 'r-opt')
       expect(optItem?.isOptional).toBe(true)
       expect(optItem?.consistencyRate).toBe(0)
+    })
+
+    it('32. filterRoutinesByTimeBlock all_day zaman dilimindeki rutinleri doğru filtreler', () => {
+      const routines = [
+        createRoutine({ id: 'r-allday', title: 'Temiz Beslen', time_block: 'all_day', order_index: 0 }),
+        createRoutine({ id: 'r-morning', title: 'Sabah Tartı', time_block: 'morning', order_index: 1 }),
+      ]
+      expect(filterRoutinesByTimeBlock(routines, 'all_day', '2026-12-05').map((r) => r.id)).toEqual([
+        'r-allday',
+      ])
+      expect(filterRoutinesByTimeBlock(routines, 'morning', '2026-12-05').map((r) => r.id)).toEqual([
+        'r-morning',
+      ])
     })
   })
 })
