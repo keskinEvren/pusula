@@ -124,6 +124,7 @@ function RoutinesPageContent() {
     target_days: [1, 2, 3, 4, 5, 6, 7] as number[],
     target_duration_minutes: 15,
     minimum_effective_dose: '',
+    is_optional: false,
     start_date: formatDateToYmd(new Date()),
   })
 
@@ -279,6 +280,7 @@ function RoutinesPageContent() {
       target_days: [1, 2, 3, 4, 5, 6, 7],
       target_duration_minutes: 15,
       minimum_effective_dose: '',
+      is_optional: false,
       start_date: selectedDate || formatDateToYmd(new Date()),
     })
     setIsFormOpen(true)
@@ -295,6 +297,7 @@ function RoutinesPageContent() {
       target_days: scheduledDays,
       target_duration_minutes: r.target_duration_minutes || 15,
       minimum_effective_dose: r.minimum_effective_dose || '',
+      is_optional: Boolean(r.is_optional),
       start_date: getRoutineStartDate(r),
     })
     setIsFormOpen(true)
@@ -328,6 +331,7 @@ function RoutinesPageContent() {
         target_days: normalizedDays,
         target_duration_minutes: Number(formData.target_duration_minutes) || 15,
         minimum_effective_dose: formData.minimum_effective_dose.trim() || null,
+        is_optional: formData.is_optional,
         is_active: editingRoutine?.is_active ?? true,
         updated_at: new Date().toISOString(),
       }
@@ -541,7 +545,7 @@ function RoutinesPageContent() {
         <div className="lg:col-span-7 space-y-6">
           {/* Canlı Günlük İlerleme Özeti */}
           {(() => {
-            const hasActiveRoutines = dailyCompletion.totalActive > 0
+            const hasActiveRoutines = dailyCompletion.totalActive > 0 || dailyCompletion.bonusCompletedCount > 0
             const dailyMeta = DAILY_COMPLETION_META[dailyCompletion.status]
 
             return (
@@ -594,6 +598,11 @@ function RoutinesPageContent() {
                       {dailyCompletion.isPerfectDay && (
                         <Badge variant="outline" className="border-emerald-500/40 text-emerald-400 bg-emerald-500/10 gap-1 text-[11px]">
                           <Sparkles className="h-3 w-3" /> Kusursuz Gün
+                        </Badge>
+                      )}
+                      {dailyCompletion.bonusCompletedCount > 0 && (
+                        <Badge variant="outline" className="border-violet-500/40 bg-violet-500/10 text-violet-400 text-[11px]">
+                          +{dailyCompletion.bonusCompletedCount} Bonus
                         </Badge>
                       )}
                     </div>
@@ -747,6 +756,15 @@ function RoutinesPageContent() {
                                 {routine.title}
                               </span>
 
+                              {routine.is_optional && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[11px] px-1.5 py-0 border-violet-500/40 bg-violet-500/10 text-violet-400"
+                                >
+                                  Bonus
+                                </Badge>
+                              )}
+
                               {isFrozen && (
                                 <Badge
                                   variant="outline"
@@ -767,7 +785,7 @@ function RoutinesPageContent() {
                                 </Badge>
                               )}
 
-                              {streak.isCracked && !isCompleted && !isFrozen && (
+                              {!routine.is_optional && streak.isCracked && !isCompleted && !isFrozen && (
                                 <Badge
                                   variant="outline"
                                   className="text-[11px] px-1.5 py-0 border-rose-500/40 bg-rose-500/10 text-rose-400 gap-0.5"
@@ -1342,6 +1360,29 @@ function RoutinesPageContent() {
               placeholder="Zor günlerde: 1 sayfa oku / 2 dk esne / 1 satır kod yaz"
             />
           </div>
+
+          <label
+            htmlFor="routine-form-optional"
+            className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-background/40 p-3 cursor-pointer hover:border-violet-500/40 transition-colors"
+          >
+            <input
+              id="routine-form-optional"
+              type="checkbox"
+              checked={formData.is_optional}
+              onChange={(e) =>
+                setFormData({ ...formData, is_optional: e.target.checked })
+              }
+              className="mt-0.5 h-4 w-4 rounded border-border accent-violet-500 cursor-pointer"
+            />
+            <div className="space-y-0.5">
+              <span className="text-xs font-semibold text-foreground block">
+                İsteğe Bağlı (Bonus) Rutin
+              </span>
+              <span className="text-[11px] text-muted-foreground block">
+                Yapılmadığında günlük tamamlanma oranını ve seriyi düşürmez; yapıldığında bonus olarak kaydedilir.
+              </span>
+            </div>
+          </label>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-border/50">
             <Button

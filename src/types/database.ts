@@ -737,6 +737,7 @@ export interface Database {
           minimum_effective_dose: string | null
           identity_persona: string | null
           is_active: boolean
+          is_optional: boolean
           order_index: number
           created_at: string
           updated_at: string
@@ -753,6 +754,7 @@ export interface Database {
           minimum_effective_dose?: string | null
           identity_persona?: string | null
           is_active?: boolean
+          is_optional?: boolean
           order_index?: number
           created_at?: string
           updated_at?: string
@@ -769,6 +771,7 @@ export interface Database {
           minimum_effective_dose?: string | null
           identity_persona?: string | null
           is_active?: boolean
+          is_optional?: boolean
           order_index?: number
           created_at?: string
           updated_at?: string

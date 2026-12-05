@@ -700,7 +700,11 @@ export function generateLifeMarkdown(
           freq = `${freq} (${daysStr})`
         }
         const dur = r.target_duration_minutes ? `${r.target_duration_minutes} dk` : '-'
-        const status = r.is_active ? 'Aktif' : 'Pasif'
+        const status = !r.is_active
+          ? 'Pasif'
+          : r.is_optional
+            ? 'Aktif (İsteğe Bağlı)'
+            : 'Aktif'
 
         // Log istatistikleri
         const logs = routineLogs.filter((l) => l.routine_id === r.id)

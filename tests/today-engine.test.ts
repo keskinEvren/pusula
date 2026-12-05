@@ -45,6 +45,7 @@ function makeRoutine(overrides: Partial<Routine> & { id: string; title: string }
     minimum_effective_dose: null,
     identity_persona: null,
     is_active: true,
+    is_optional: false,
     order_index: 0,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
@@ -528,5 +529,66 @@ describe('today-engine', () => {
     })
     expect(sundaySnap.routines.activeForToday.map((r) => r.id)).toEqual(['r-daily', 'r-sunday'])
     expect(sundaySnap.routines.totalDue).toBe(2)
+  })
+
+  it('isteğe bağlı rutinler yapılmadığında dailyScore oranını düşürmez ve yapıldığında bonusCompletedCount artırır', () => {
+    const routines: Routine[] = [
+      makeRoutine({ id: 'r-req', title: 'Zorunlu Rutin', is_optional: false }),
+      makeRoutine({ id: 'r-opt', title: 'Bonus Rutin', is_optional: true }),
+    ]
+
+    const logsReqOnly: RoutineLog[] = [
+      {
+        id: 'l1',
+        user_id: 'u1',
+        routine_id: 'r-req',
+        log_date: TODAY,
+        status: 'completed',
+        duration_minutes: 15,
+        note: null,
+        completed_at: '2026-11-26T09:00:00Z',
+      },
+    ]
+
+    const snapReqOnly = buildTodaySnapshot({
+      todayStr: TODAY,
+      agendaItems: [],
+      routines,
+      routineLogs: logsReqOnly,
+      projects: [],
+      journalEntries: [],
+    })
+    expect(snapReqOnly.routines.totalDue).toBe(1)
+    expect(snapReqOnly.routines.completedCount).toBe(1)
+    expect(snapReqOnly.routines.bonusCompletedCount).toBe(0)
+    expect(snapReqOnly.routines.progressPercent).toBe(100)
+    expect(snapReqOnly.dailyScore).toEqual({ completed: 1, total: 1, percent: 100 })
+
+    const logsWithBonus: RoutineLog[] = [
+      ...logsReqOnly,
+      {
+        id: 'l2',
+        user_id: 'u1',
+        routine_id: 'r-opt',
+        log_date: TODAY,
+        status: 'completed',
+        duration_minutes: 55,
+        note: null,
+        completed_at: '2026-11-26T10:00:00Z',
+      },
+    ]
+
+    const snapWithBonus = buildTodaySnapshot({
+      todayStr: TODAY,
+      agendaItems: [],
+      routines,
+      routineLogs: logsWithBonus,
+      projects: [],
+      journalEntries: [],
+    })
+    expect(snapWithBonus.routines.totalDue).toBe(1)
+    expect(snapWithBonus.routines.completedCount).toBe(1)
+    expect(snapWithBonus.routines.bonusCompletedCount).toBe(1)
+    expect(snapWithBonus.dailyScore).toEqual({ completed: 1, total: 1, percent: 100 })
   })
 })

@@ -659,11 +659,13 @@ describe('MCP debt tools', () => {
           target_days: [7],
           target_duration_minutes: 10,
           identity_persona: 'Cash Maker Evren',
+          is_optional: true,
         },
       })
     ) as { success: boolean; routine: Record<string, unknown> }
     expect(routineRes.success).toBe(true)
     expect(routineRes.routine.target_days).toEqual([7])
+    expect(routineRes.routine.is_optional).toBe(true)
     expect(db.insertedRoutines).toHaveLength(1)
 
     const accRes = parseSuccess(

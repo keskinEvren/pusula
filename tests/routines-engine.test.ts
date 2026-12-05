@@ -50,6 +50,7 @@ describe('Routines Engine Tests', () => {
     minimum_effective_dose: 'Just do it',
     identity_persona: 'Tester',
     is_active: true,
+    is_optional: false,
     order_index: 0,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -671,6 +672,99 @@ describe('Routines Engine Tests', () => {
       expect(summary.items[0].completedDays).toBe(3)
       expect(summary.items[0].consistencyRate).toBe(75)
       expect(summary.items[0].currentStreak).toBe(3)
+    })
+  })
+
+  describe('İsteğe Bağlı (Bonus) Rutinler (is_optional)', () => {
+    it('28. yapılmayan isteğe bağlı rutin günlük oranı düşürmez ve Kusursuz Gün durumunu bozmaz', () => {
+      const routines = [
+        createRoutine({ id: 'r-req', is_optional: false }),
+        createRoutine({ id: 'r-opt', title: 'Cumartesi Bonus', is_optional: true }),
+      ]
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-req', log_date: '2026-12-05', status: 'completed' }),
+      ]
+
+      const completion = calculateDailyCompletion(routines, logs, '2026-12-05')
+      expect(completion.totalActive).toBe(1)
+      expect(completion.completedCount).toBe(1)
+      expect(completion.optionalCount).toBe(1)
+      expect(completion.bonusCompletedCount).toBe(0)
+      expect(completion.percent).toBe(100)
+      expect(completion.isPerfectDay).toBe(true)
+      expect(completion.status).toBe('completed')
+    })
+
+    it('29. tamamlanan isteğe bağlı rutin bonusCompletedCount değerini artırır', () => {
+      const routines = [
+        createRoutine({ id: 'r-req', is_optional: false }),
+        createRoutine({ id: 'r-opt', title: 'Cumartesi Bonus', is_optional: true }),
+      ]
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-req', log_date: '2026-12-05', status: 'completed' }),
+        createLog({ id: 'l2', routine_id: 'r-opt', log_date: '2026-12-05', status: 'micro_dose' }),
+      ]
+
+      const completion = calculateDailyCompletion(routines, logs, '2026-12-05')
+      expect(completion.totalActive).toBe(1)
+      expect(completion.completedCount).toBe(1)
+      expect(completion.bonusCompletedCount).toBe(1)
+      expect(completion.percent).toBe(100)
+      expect(completion.isPerfectDay).toBe(true)
+    })
+
+    it('30. yalnızca isteğe bağlı rutin bulunan günde 0 vs 1 tamamlanma doğru hesaplanır', () => {
+      const routines = [
+        createRoutine({ id: 'r-opt', title: 'Sadece Bonus', is_optional: true }),
+      ]
+
+      const noneDone = calculateDailyCompletion(routines, [], '2026-12-05')
+      expect(noneDone.totalActive).toBe(0)
+      expect(noneDone.optionalCount).toBe(1)
+      expect(noneDone.bonusCompletedCount).toBe(0)
+      expect(noneDone.percent).toBe(0)
+      expect(noneDone.isPerfectDay).toBe(false)
+      expect(noneDone.status).toBe('none')
+
+      const oneDone = calculateDailyCompletion(
+        routines,
+        [createLog({ id: 'l1', routine_id: 'r-opt', log_date: '2026-12-05', status: 'completed' })],
+        '2026-12-05'
+      )
+      expect(oneDone.totalActive).toBe(0)
+      expect(oneDone.optionalCount).toBe(1)
+      expect(oneDone.bonusCompletedCount).toBe(1)
+      expect(oneDone.percent).toBe(100)
+      expect(oneDone.isPerfectDay).toBe(true)
+      expect(oneDone.status).toBe('completed')
+    })
+
+    it('31. calculateRoutineConsistency overallRate hesabında isteğe bağlı rutinleri dışlar', () => {
+      const routines = [
+        createRoutine({
+          id: 'r-req',
+          title: 'Zorunlu',
+          is_optional: false,
+          created_at: '2026-11-30T00:00:00Z',
+        }),
+        createRoutine({
+          id: 'r-opt',
+          title: 'Bonus',
+          is_optional: true,
+          created_at: '2026-11-30T00:00:00Z',
+        }),
+      ]
+      // 2026-11-30 .. 2026-12-01 = 2 eligible day
+      const logs = [
+        createLog({ id: 'l1', routine_id: 'r-req', log_date: '2026-11-30', status: 'completed' }),
+        createLog({ id: 'l2', routine_id: 'r-req', log_date: '2026-12-01', status: 'completed' }),
+      ]
+
+      const summary = calculateRoutineConsistency(routines, logs, '2026-12-01', 30)
+      expect(summary.overallRate).toBe(100)
+      const optItem = summary.items.find((i) => i.routineId === 'r-opt')
+      expect(optItem?.isOptional).toBe(true)
+      expect(optItem?.consistencyRate).toBe(0)
     })
   })
 })

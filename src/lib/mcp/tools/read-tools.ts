@@ -198,7 +198,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
             .order('plan_time', { ascending: true }),
           ctx.supabase
             .from('routines')
-            .select('id, title, time_block, frequency, target_days, is_active, created_at')
+            .select('id, title, time_block, frequency, target_days, is_active, is_optional, created_at')
             .eq('user_id', uid)
             .eq('is_active', true),
           ctx.supabase.from('routine_logs').select('routine_id, status').eq('user_id', uid).eq('log_date', today),
@@ -233,6 +233,7 @@ export function registerReadTools(server: McpServer, ctx: McpAuthContext) {
             id: r.id,
             title: r.title,
             time_block: r.time_block,
+            is_optional: Boolean(r.is_optional),
             today_status: routineLogsMap.get(r.id) || 'pending',
           }))
 

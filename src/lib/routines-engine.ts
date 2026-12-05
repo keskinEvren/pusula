@@ -490,6 +490,8 @@ export function calculateDailyCompletion(
 ): {
   totalActive: number
   completedCount: number
+  bonusCompletedCount: number
+  optionalCount: number
   percent: number
   isPerfectDay: boolean
   status: DailyCompletionStatus
@@ -506,9 +508,42 @@ export function calculateDailyCompletion(
     return {
       totalActive: 0,
       completedCount: 0,
+      bonusCompletedCount: 0,
+      optionalCount: 0,
       percent: 0,
       isPerfectDay: false,
       status: 'none',
+      frozenCount: 0,
+      isFrozenDay: false,
+    }
+  }
+
+  const requiredRoutines = activeRoutines.filter((r) => !r.is_optional)
+  const optionalRoutines = activeRoutines.filter((r) => Boolean(r.is_optional))
+
+  const targetLogs = logs.filter(
+    (l) =>
+      l.log_date === targetDateStr &&
+      (l.status === 'completed' || l.status === 'micro_dose' || l.status === 'kintsugi_repaired')
+  )
+  const completedRoutineIds = new Set(targetLogs.map((l) => l.routine_id))
+
+  let bonusCompletedCount = 0
+  for (const routine of optionalRoutines) {
+    if (completedRoutineIds.has(routine.id)) {
+      bonusCompletedCount++
+    }
+  }
+
+  if (requiredRoutines.length === 0) {
+    return {
+      totalActive: 0,
+      completedCount: 0,
+      bonusCompletedCount,
+      optionalCount: optionalRoutines.length,
+      percent: bonusCompletedCount > 0 ? 100 : 0,
+      isPerfectDay: bonusCompletedCount > 0,
+      status: bonusCompletedCount > 0 ? 'completed' : 'none',
       frozenCount: 0,
       isFrozenDay: false,
     }
@@ -521,19 +556,21 @@ export function calculateDailyCompletion(
   )
 
   let frozenCount = 0
-  for (const routine of activeRoutines) {
+  for (const routine of requiredRoutines) {
     if (frozenRoutineIds.has(routine.id)) {
       frozenCount++
     }
   }
 
-  const actionableRoutines = activeRoutines.filter((r) => !frozenRoutineIds.has(r.id))
+  const actionableRoutines = requiredRoutines.filter((r) => !frozenRoutineIds.has(r.id))
 
-  // Tüm aktif rutinler dondurulmuşsa nötr "Mola / Donduruldu" günü
+  // Tüm zorunlu aktif rutinler dondurulmuşsa nötr "Mola / Donduruldu" günü
   if (actionableRoutines.length === 0) {
     return {
       totalActive: 0,
       completedCount: 0,
+      bonusCompletedCount,
+      optionalCount: optionalRoutines.length,
       percent: 0,
       isPerfectDay: false,
       status: 'none',
@@ -542,13 +579,6 @@ export function calculateDailyCompletion(
     }
   }
 
-  const targetLogs = logs.filter(
-    (l) =>
-      l.log_date === targetDateStr &&
-      (l.status === 'completed' || l.status === 'micro_dose' || l.status === 'kintsugi_repaired')
-  )
-
-  const completedRoutineIds = new Set(targetLogs.map((l) => l.routine_id))
   let completedCount = 0
 
   for (const routine of actionableRoutines) {
@@ -564,6 +594,8 @@ export function calculateDailyCompletion(
   return {
     totalActive: actionableRoutines.length,
     completedCount,
+    bonusCompletedCount,
+    optionalCount: optionalRoutines.length,
     percent,
     isPerfectDay,
     status,
@@ -856,8 +888,7 @@ export function generateConstellationGraph(
     })
   }
 
-  const completedNodesCount = nodes.filter((n) => n.isCompleted).length
-  const rate = Math.round((completedNodesCount / count) * 100)
+  const rate = calculateDailyCompletion(routines, logs, targetDateStr).percent
 
   // Rutin Durum / Zincir İsimleri
   let formationName = 'Başlangıç'
@@ -900,6 +931,7 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     minimum_effective_dose: '1 yudum su iç ve pencereden dışarı bak',
     identity_persona: 'Bedenine Saygılı Zanaatkar',
     is_active: true,
+    is_optional: false,
     order_index: 0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -916,6 +948,7 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     minimum_effective_dose: '2 dakika kollarını esnet ve derin nefes al',
     identity_persona: 'Dayanıklı & Kararlı Sporcu',
     is_active: true,
+    is_optional: false,
     order_index: 1,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -932,6 +965,7 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     minimum_effective_dose: 'Editörü aç, 1 commit veya 1 satır kod yaz',
     identity_persona: 'Bağımsız Üretici',
     is_active: true,
+    is_optional: false,
     order_index: 2,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -948,6 +982,7 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     minimum_effective_dose: '3 yeni kelime tekrar et veya 1 video izle',
     identity_persona: 'Dünya Gezgini',
     is_active: true,
+    is_optional: false,
     order_index: 3,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -964,6 +999,7 @@ export const INITIAL_SAMPLE_ROUTINES: Routine[] = [
     minimum_effective_dose: 'Kitabı eline al ve sadece 1 sayfa oku',
     identity_persona: 'Sakin Zihin',
     is_active: true,
+    is_optional: false,
     order_index: 4,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -978,6 +1014,7 @@ export interface RoutineConsistencyItem {
   routineId: string
   title: string
   icon: string
+  isOptional: boolean
   completedDays: number
   eligibleDays: number
   consistencyRate: number
@@ -1051,6 +1088,7 @@ export function calculateRoutineConsistency(
       routineId: routine.id,
       title: routine.title,
       icon: routine.icon || 'sparkles',
+      isOptional: Boolean(routine.is_optional),
       completedDays,
       eligibleDays,
       consistencyRate,
@@ -1064,9 +1102,13 @@ export function calculateRoutineConsistency(
     return b.currentStreak - a.currentStreak
   })
 
-  const overallRate = Math.round(
-    items.reduce((acc, item) => acc + item.consistencyRate, 0) / items.length
-  )
+  const requiredItems = items.filter((item) => !item.isOptional)
+  const overallRate =
+    requiredItems.length > 0
+      ? Math.round(
+          requiredItems.reduce((acc, item) => acc + item.consistencyRate, 0) / requiredItems.length
+        )
+      : 0
   const bestStreak = items.reduce(
     (max, item) => Math.max(max, item.currentStreak, item.longestStreak),
     0

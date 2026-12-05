@@ -39,6 +39,7 @@ export interface TodayRoutinesSummary {
   frozenIds: string[]
   totalDue: number
   completedCount: number
+  bonusCompletedCount: number
   progressPercent: number
   isFrozenDay: boolean
 }
@@ -199,6 +200,7 @@ export function buildTodaySnapshot({
       frozenIds,
       totalDue: routineSummary.totalActive,
       completedCount: routineSummary.completedCount,
+      bonusCompletedCount: routineSummary.bonusCompletedCount,
       progressPercent: routineSummary.percent,
       isFrozenDay: routineSummary.isFrozenDay,
     },

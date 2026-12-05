@@ -247,6 +247,10 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
         minimum_effective_dose: z.string().max(300).nullable().optional(),
         identity_persona: z.string().max(120).nullable().optional(),
         is_active: z.boolean().optional(),
+        is_optional: z
+          .boolean()
+          .optional()
+          .describe('İsteğe bağlı (bonus) rutin mi? true ise yapılmadığında günlük oranı düşürmez.'),
         order_index: z.number().int().min(0).max(1000).optional(),
       }),
       annotations: { destructiveHint: false },
@@ -275,6 +279,7 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
               updatePayload.identity_persona = args.identity_persona?.trim() || null
             }
             if (args.is_active !== undefined) updatePayload.is_active = args.is_active
+            if (args.is_optional !== undefined) updatePayload.is_optional = args.is_optional
             if (args.order_index !== undefined) updatePayload.order_index = args.order_index
 
             const { data, error } = await ctx.supabase
@@ -315,6 +320,7 @@ export function registerLifeWriteTools(server: McpServer, ctx: McpAuthContext) {
               minimum_effective_dose: args.minimum_effective_dose?.trim() || null,
               identity_persona: args.identity_persona?.trim() || null,
               is_active: args.is_active ?? true,
+              is_optional: args.is_optional ?? false,
               order_index: args.order_index ?? 0,
             })
             .select()

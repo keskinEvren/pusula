@@ -700,6 +700,11 @@ export default function TodayPage() {
                     <span className="text-xs text-muted-foreground">
                       (%{snapshot.routines.progressPercent})
                     </span>
+                    {snapshot.routines.bonusCompletedCount > 0 && (
+                      <span className="text-xs font-medium text-violet-400">
+                        +{snapshot.routines.bonusCompletedCount} bonus
+                      </span>
+                    )}
                   </div>
                   {snapshot.routines.isFrozenDay && (
                     <Badge
@@ -1181,6 +1186,11 @@ export default function TodayPage() {
                                   <span className={cn('px-1.5 py-0 rounded border', blockMeta.color)}>
                                     {blockMeta.label.split(' ')[0]}
                                   </span>
+                                  {routine.is_optional && (
+                                    <span className="px-1.5 py-0 rounded border border-violet-500/40 bg-violet-500/10 text-violet-400">
+                                      Bonus
+                                    </span>
+                                  )}
                                   {routine.target_duration_minutes && (
                                     <span>{routine.target_duration_minutes} dk</span>
                                   )}
